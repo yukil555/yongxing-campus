@@ -106,6 +106,22 @@
      leaf(r-15,1,0,28+rand()*12,85);c.restore();
    }
  }
+ // Keep the walkable scene ready first. Generate decorative layers in order
+ // on separate idle turns. Other entry points, including export, stay synchronous.
+ const decorations=[];
+ function decorate(fn){
+   if(startingWalk)decorations.push(fn);else fn();
+ }
+ function nextDecoration(){
+   if(!decorations.length)return;
+   const run=()=>{
+     decorations.shift()();
+     if(group.visible&&!window.__play?.active)draw();
+     nextDecoration();
+   };
+   if(window.requestIdleCallback)requestIdleCallback(run,{timeout:1200});
+   else setTimeout(run,48);
+ }
  function greenery(tips){
    const pos=[],ns=[],uv=[],clr=[],ids=[];
    function card(x,y,z,r,a,tilt,color,brightness){
@@ -187,18 +203,21 @@
    };
    flush('校道 · 香樟与绿篱');
    const laneSeed=seed;
-   for(const sprays of [gardenSprays,cliffCrowns]){
-    for(const [x,y,z,w,h,d,color,n] of sprays){
-     for(let j=0;j<n;j++){
-       const a=j*2.4+.5*rand(),v=rand()*1.84-.87,ring=Math.sqrt(1-v*v);
-       const s=Math.min(1.34,Math.max(.14,Math.sqrt(w*d)*4.36/Math.sqrt(n)))*(.78+rand()*.56);
-       const t=ring*(.76+.23*rand());
-       card(x+t*w*C(a),y+h*v,z+t*d*S(a),s,Math.PI/2-a,-v-.32*rand(),color,(1.05+.59*rand()+v*.64));
+   decorate(()=>{
+     const previous=seed;seed=laneSeed;
+     for(const sprays of [gardenSprays,cliffCrowns]){
+      for(const [x,y,z,w,h,d,color,n] of sprays){
+       for(let j=0;j<n;j++){
+         const a=j*2.4+.5*rand(),v=rand()*1.84-.87,ring=Math.sqrt(1-v*v);
+         const s=Math.min(1.34,Math.max(.14,Math.sqrt(w*d)*4.36/Math.sqrt(n)))*(.78+rand()*.56);
+         const t=ring*(.76+.23*rand());
+         card(x+t*w*C(a),y+h*v,z+t*d*S(a),s,Math.PI/2-a,-v-.32*rand(),color,(1.05+.59*rand()+v*.64));
+       }
+      }
+      flush(sprays===gardenSprays?'南园 · 春叶':'摩崖 · 古樟');
      }
-    }
-    flush(sprays===gardenSprays?'南园 · 春叶':'摩崖 · 古樟');
-   }
-   seed=laneSeed;
+     seed=previous;
+   });
    function flush(name){
      const g=new T.BufferGeometry();g.setIndex(ids);
      for(const [k,arr,n] of [['position',pos,3],['normal',ns,3],['uv',uv,2],['color',clr,3]])
@@ -328,10 +347,13 @@
      for(const s of [180,88,36,16,8,4,2,1]){
        const tile=document.createElement('canvas');tile.width=Math.ceil(1536/s);tile.height=Math.ceil(768/s);
        const t=tile.getContext('2d');
-       for(let y=0;y<tile.height;y++)for(let x=0;x<tile.width;x++){
-         t.fillStyle=['#4a453e','#ded3b9','#b3a495','#625e57','#857264','#dfdad0'][Math.floor(rand()*6)];
-         t.fillRect(x,y,1,1);
+       const pixels=t.createImageData(tile.width,tile.height),data=pixels.data;
+       const rock=[0x4a453e,0xded3b9,0xb3a495,0x625e57,0x857264,0xdfdad0];
+       for(let i=0;i<data.length;i+=4){
+         const c=rock[Math.floor(rand()*6)];
+         data[i]=c>>16;data[i+1]=(c>>8)&255;data[i+2]=c&255;data[i+3]=255;
        }
+       t.putImageData(pixels,0,0);
        c.globalAlpha=s>30?.45:.22;c.drawImage(tile,0,0,1536,768);
      }
      c.globalAlpha=1;
@@ -444,7 +466,10 @@
  updateTone();
  function enable(on){
    if(on&&!group.parent){
-     greenery(unpack());notices();marks();stoneFace();streetSigns();skyline();drift();scene.add(group);
+     greenery(unpack());notices();marks();
+     for(const fn of [stoneFace,streetSigns,skyline,drift])decorate(fn);
+     scene.add(group);
+     if(decorations.length)requestAnimationFrame(nextDecoration);
    }
    group.visible=on;walkMix.value=on?1:0;
    for(const part of scene.children)if(part.name.startsWith('旧校道 · '))part.visible=!on;

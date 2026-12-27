@@ -25,6 +25,7 @@ render/overview.js
 render/walk-camera.js
 render/surfaces.js
 render/textures.js
+render/performance.js
 navigation/free-camera.js
 ui/annotations.js
 actors/student-surface.js

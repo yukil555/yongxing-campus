@@ -27,7 +27,7 @@ def export_geometry():
           objects.push(...scene.getObjectByName('老校道 · 2018').children);
           const out=[],p=new THREE.Vector3(),a=new THREE.Vector3(),b=new THREE.Vector3();
           for(const m of objects){
-            const g=m.geometry,v=g.attributes.position,ix=g.index;
+            const g=m.userData.crown?expandCanopy(m):m.geometry,v=g.attributes.position,ix=g.index;
             const leaves=/香樟|南园 · 春叶|摩崖 · 古樟/.test(m.name);
             const read=(o,i)=>o.fromBufferAttribute(v,ix?ix.getX(i):i).applyMatrix4(m.matrixWorld);
             for(let i=0;i<(ix?ix.count:v.count);i+=3){

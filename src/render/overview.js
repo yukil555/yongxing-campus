@@ -57,17 +57,21 @@ function roadPaint(parent,paths,name){
 roadPaint(scene,roadStripes,'道路标线');
 for(let item of Object.values(parts)){
  let g=new T.BufferGeometry();for(let [k,v] of [['position',item.p],['normal',item.n],['color',item.c]])g.setAttribute(k,new T.Float32BufferAttribute(v,3));
- let mesh=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,roughness:.95}));mesh.name=item.name;mesh.castShadow=true;mesh.receiveShadow=true;
+ let mesh=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,roughness:.95}));mesh.name=item.name;mesh.userData.staticLayer=true;mesh.castShadow=true;mesh.receiveShadow=true;
  if(item.floorOnly)mesh.userData.floorOnly=true;
  if(item.obstacleOnly)mesh.userData.obstacleOnly=true;
  if(item.paintOrder)groundPaint(mesh,item.paintOrder);
- scene.add(mesh)
+ scene.add(mesh);
+ // Uploaded geometry owns the typed arrays. Release the JS construction buffers.
+ item.p=g.attributes.position.array;item.n=g.attributes.normal.array;item.c=g.attributes.color.array;
 }
+buildCanopies();
 renderer.shadowMap.needsUpdate=true;
 const pc=new T.PerspectiveCamera(45,1,1.3,2500);let view={x:465,z:459,a:-.54,t:.79,d:895},drag;
 // Target height, minimum vertical field of view and width / distance.
 const closeViews={classFront:[9.05,61,1.66],dorm:[11.3,61,1.56],dormRear:[27.1,49,1.33],trackDay:[3.17,53,1.5],basketDay:[4.01,52,1.45],courtWalk:[11.33,60,1.33],archway:[18.72,33,1.36],garden:[3.56,45,1.33],arbor:[3.68,60,1.52],underWest:[9.14,57,1.87],gate1:[16.12,36,1.08]};
-function vRatio(){return view.t>1.5?.81:view.d>=850?.64:.84}function draw(){if(['#walk2018','#landscapes','#afterSchool','#schoolmates','#journey','#life','#evening','#freewalk'].includes(location.hash)&&!window.walkDaylight)return;if(window.indoorMode?.active){window.indoorMode.paint();return}if(window.__detail?.active){window.__detail.paint();return}if(window.__play?.active){window.__play.paint();return}if(window.roaming){renderWalk();return}let {x,z,a,t,d}=view,w=canvas.clientWidth,h=canvas.clientHeight,sc=Math.min(w*.985/d,(h-158)/(d*(vRatio())));sc=Math.max(.08,sc);
+let startingWalk=location.hash==='#freewalk';
+function vRatio(){return view.t>1.5?.81:view.d>=850?.64:.84}function draw(){if(startingWalk&&!window.__play?.active)return;if(['#walk2018','#landscapes','#afterSchool','#schoolmates','#journey','#life','#evening','#freewalk'].includes(location.hash)&&!window.walkDaylight)return;if(window.indoorMode?.active){window.indoorMode.paint();return}if(window.__detail?.active){window.__detail.paint();return}if(window.__play?.active){window.__play.paint();return}if(window.roaming){renderWalk();return}let {x,z,a,t,d}=view,w=canvas.clientWidth,h=canvas.clientHeight,sc=Math.min(w*.985/d,(h-158)/(d*(vRatio())));sc=Math.max(.08,sc);
 Object.assign(cam,{left:-w/2/sc,right:w/2/sc,top:h/2/sc,bottom:-h/2/sc});cam.updateProjectionMatrix();cam.position.set(x+1800*S(a)*C(t),1800*S(t)+11,z+1800*C(a)*C(t));cam.lookAt(x,11,z);if(closeViews[view.id]){
  const [target,angle,wide]=view.mates||closeViews[view.id],dist=d*.54;
  pc.near=view.id==="classFront"||view.id==="journey"?.046:.22;pc.fov=Math.max(angle,2*Math.atan(.5*wide*h/w)/rad);
@@ -80,7 +84,7 @@ Object.assign(cam,{left:-w/2/sc,right:w/2/sc,top:h/2/sc,bottom:-h/2/sc});cam.upd
  }
  pc.lookAt(x,target,z);actualRender(pc);
 }else if(view.lens){pc.near=1.3;let fov=view.lens===1?43:40;let dist=view.d*.54;pc.fov=Math.max(fov,2*Math.atan(Math.tan(fov*rad/2)*1.35/(w/h))/rad);if(view.lens===5)pc.fov=Math.max(42,2*Math.atan(.73*h/w)/rad);if(view.lens===3)pc.fov=Math.max(41,2*Math.atan((view.d===126?.88:1.12)*h/w)/rad);if(view.lens===6||view.lens===7)pc.fov=Math.max(52,2*Math.atan(.77*h/w)/rad);pc.aspect=w/h;pc.updateProjectionMatrix();pc.position.set(x+dist*S(a)*C(t),dist*S(t)+(view.lens===6?10.6:view.lens===7?13:((view.lens===4&&d===168)?17.9:view.lens===3?19:view.lens===4?14:10)),z+dist*C(a)*C(t));pc.lookAt(x,view.lens===4&&d===168?16.9:view.lens===6?10.6:view.lens===7?12:view.lens===3?19:view.lens===4?14:d<125?7:10,z);(typeof readySun!=="undefined"&&readySun?actualRender(pc):renderer.render(scene,pc))}else (typeof readySun!=="undefined"&&readySun?actualRender(cam):renderer.render(scene,cam));if(window.onDraw)window.onDraw()}
-function resize(){renderer.setSize(canvas.clientWidth,canvas.clientHeight);draw()}onresize=resize;resize();
+function resize(){window.campusWeather?.resize();renderer.setSize(canvas.clientWidth,canvas.clientHeight);draw()}onresize=resize;resize();
 let presets={
  classFront:[0,0,1.3439,.057,17.9],
  dorm:[...move(459,646,-14,-9.7,14),-2.144,-.177,69],

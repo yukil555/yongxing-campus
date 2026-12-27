@@ -29,9 +29,9 @@ function shadow(){
  const m=new T.Mesh(plane,new T.MeshBasicMaterial({map:tone,transparent:true,opacity:.5,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
  team.add(m);return m;
 }
-function pose(p){
+function pose(p,matchPlayer=null){
  const root=p.model.root;root.position.set(p.x,p.y+p.air+.012,p.z);root.rotation.y=p.h;
- p.model.pose(clock+p.i*1.17,p.speed,p.phase,p.air>.03,p.kicking||0);
+ p.model.pose(clock+p.i*1.17,p.speed,p.phase,p.air>.03,p.kicking||0,matchPlayer);
  if(!p.sport&&p.kicking>0&&soccer){const kickLeg=root.children.filter(m=>m.name.includes('运动裤')).pop();if(kickLeg)kickLeg.rotation.x-=1.13*Math.sin(pi*p.kicking/.39)}
  const v=sun.position,w=sun.target.position,k=1/Math.max(50,v.y-w.y);
  const dx=(w.x-v.x)*k,dz=(w.z-v.z)*k,d=hypot(dx,dz);
@@ -190,8 +190,9 @@ function paint(){
   p.model.root.visible=t*radius>.87;}
  }
  gc.updateProjectionMatrix();
+ if(campusMatch.game)campusMatch.pointTarget();
  scene.background=skymap;scene.fog.density=.00174;
- if(walkMix.value)walkCamera.render(gc);else renderer.render(scene,gc);
+ campusRender(gc,!!walkMix.value,!!campusMatch.game);
  hud.set(status());window.indoorMode?.near(status());
 }
 // Switch from a guided shot into the same controller used by the full game.
@@ -201,7 +202,7 @@ function walkHere(x,z,heading,region=1){
  clearInput();cancelRoute();standDown();
  if(squad)setSquad(0);
  const p=current();
- handoff={p,origin:[p.x,p.z,p.h,p.region],ratio:renderer.getPixelRatio()};
+ handoff={p,origin:[p.x,p.z,p.h,p.region]};
  area=region;photo=false;yaw=heading;tilt=.19;radius=8.55;
  placePerson(p,x,z,yaw,area);
  el('pPlace').value=window.onSchoolLevel(x,z)?'8':'9';
@@ -215,7 +216,7 @@ function enter(){
  if(document.body.classList.contains('coPicking'))el('coOpen').click();
  if(document.body.classList.contains('coActive'))el('coOpen').click();
  document.body.classList.add('playing');
- team.visible=api.active=true;if(!handoff)renderer.setPixelRatio(Math.min(1.18,oldDpr,Math.max(.67,Math.sqrt(1560000/(innerWidth*innerHeight)))));
+ team.visible=api.active=true;
  for(const p of people)p.model.root.visible=true;
  quest.point(photo?null:goal());resize();
 }
@@ -224,7 +225,7 @@ function exitGame(){
  restPerson();cancelRoute();standDown();
  team.visible=true;api.active=quest.group.visible=false;campusMatch.proximity();
  document.body.classList.remove('playing','inSchool');
- renderer.setPixelRatio(handoff?.ratio??oldDpr);
+ if(!handoff)renderer.setPixelRatio(oldDpr);
  if(handoff){
    placePerson(handoff.p,...handoff.origin);
    if(current()===handoff.p){
@@ -242,7 +243,7 @@ function setJump(){
 const fb=makeFootball(scene,ground);
 let soccer=false,nextServe=0,kick=false;
 const ballUI=document.createElement('div');el('pupilHud').appendChild(ballUI);
-ballUI.style.cssText='position:absolute;right:var(--right);top:calc(var(--top) + 92px);max-width:46vw;display:flex;flex-direction:column;gap:6px;align-items:flex-end';
+ballUI.style.cssText='position:absolute;right:var(--right);max-width:46vw;display:flex;flex-direction:column;gap:6px;align-items:flex-end';
 function ballButton(label,fn){const b=document.createElement('button');b.className='lemon';b.textContent=label;b.onclick=fn;ballUI.appendChild(b);return b}
 ballUI.id='ballLaunch';const playBall=ballButton('单人练习',()=>action('soccer')),shootBall=ballButton('射门 · F',()=>action('shoot')),restartBall=ballButton('重新开球 · R',()=>action('serve'));
 
@@ -250,11 +251,12 @@ const pathing=makePaths(ground);
 let route=[],trail=[],together=false,walkingTo=-1,stuck=0;
 const walkButtons=document.createElement('div');walkButtons.id='walkingBar';el('pupilHud').appendChild(walkButtons);
 const st=document.createElement('style');st.textContent=[
+'#ballLaunch{top:calc(var(--top) + 101px)}',
 '#walkingBar{position:absolute;top:calc(var(--top) + 59px);left:50%;transform:translateX(-50%);display:flex;gap:5px;padding:4px;border-radius:13px;background:#fffcf4f2;box-shadow:0 3px 13px #153b3029}',
 '#walkingBar button{font-size:12px;padding:6px 10px;min-height:29px}',
 '#walkingBar #pRoute{background:#e6f96b}#walkingBar select{pointer-events:auto;background:transparent;border:none;color:#21493f;font-size:13px;font-weight:600;max-width:104px}',
 ' @media(max-width:1010px){#pupilMission{top:calc(var(--top) + 105px)}#walkingBar{top:calc(var(--top) + 54px)}}',
-' @media(max-width:690px){#walkingBar{top:calc(var(--top) + 89px);width:max-content;max-width:97vw}#pupilMission{top:calc(var(--top) + 134px)}#walkingBar button{font-size:12px;padding:4px 7px}#walkingBar select{max-width:92px}}',
+' @media(max-width:690px){#ballLaunch{top:calc(var(--top) + 138px)}#walkingBar{top:calc(var(--top) + 89px);width:max-content;max-width:97vw}#pupilMission{top:calc(var(--top) + 134px)}#walkingBar button{font-size:12px;padding:4px 7px}#walkingBar select{max-width:92px}}',
 ' @media(max-height:510px){#walkingBar{top:calc(var(--top) + 46px)}#pupilMission{display:none}}'
 ].join('');document.head.appendChild(st);
 const places=areas.map((v,i)=>[...v.start.slice(0,2),v.name]);
@@ -271,7 +273,6 @@ function routeUI(){
  el('pRoute').textContent=route.length?'停下来':'跑过去';
  el('pFollow').textContent=together?'停止跟随':'结伴走';
  el('pFollow').setAttribute('aria-pressed',String(together));
- ballUI.style.top=innerWidth>690?'calc(var(--top) + 101px)':'calc(var(--top) + 138px)';
 }
 function cancelRoute(){route=[];walkingTo=-1;stuck=0;routeUI()}
 function standDown(){together=false;trail=[];for(const p of people){p.path=[];p.speed=0;p.wait=0}routeUI()}

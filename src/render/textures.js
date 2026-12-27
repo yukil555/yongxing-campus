@@ -628,7 +628,8 @@ function actualRender(camera){
  let close=camera===pc;
  scene.fog.density=close?.00174:.000065;
  scene.background=close?skymap:new T.Color(0xe3eae9);
- if(close&&window.walkDaylight&&view.lens&&!el('laneMemory').disabled)walkCamera.render(camera);
+ const lens=close&&window.walkDaylight&&view.lens&&!el('laneMemory').disabled;
+ if(window.campusRender)campusRender(camera,lens);
  else renderer.render(scene,camera)
 }
 {
@@ -701,7 +702,7 @@ el('daylight').onclick=()=>{setLight((sunIndex+1)%presetsSun.length);draw()};
 {
  const leaves=picture('v32').map;
  for(const m of scene.children){
- if(!m.isMesh||!m.material.vertexColors)continue;
+ if(!m.isMesh||m.isInstancedMesh||!m.material.vertexColors)continue;
  const hedge=/内院花池|红叶丛|园石与棕榈/.test(m.name);const leaf=hedge||m.name.includes('花廊')||m.name.includes('树池')||m.name.includes('树冠')||m.name.includes('古树')||m.name.includes('球场银杏');
  const path=m.name.includes('校门两侧')||/场地|道路|球场|步道|庭院|校道|底座|绿地/.test(m.name);
  if(!leaf&&!path)continue;
@@ -752,7 +753,10 @@ el('daylight').onclick=()=>{setLight((sunIndex+1)%presetsSun.length);draw()};
 
 setLight(0);
 
+// Fine leaf cards are only visible at high quality. Build once on demand.
 {
+ let foliageIndex;
+ function loadFoliage(){
  const img=document.createElement('canvas');img.width=img.height=256;
  const ctx=img.getContext('2d');let n=10441;const next=()=>((n=n*16807%2147483647)/2147483647);
  function leaflet(x,y,sz,q){
@@ -787,7 +791,13 @@ setLight(0);
  const foliageMat=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true,map:map,alphaTest:.38,roughness:1});
  const foliage=new T.Mesh(g,foliageMat);foliage.receiveShadow=true;foliage.name='枝梢 · 细叶';scene.add(foliage);
  const full=g.index,part=new T.Uint32BufferAttribute(keepIds,1);
- window.walkFoliage=enabled=>g.setIndex(enabled?part:full);
+
+   foliageIndex=on=>g.setIndex(on?part:full);
+ }
+ window.walkFoliage=on=>{
+   if(!foliageIndex&&el('tripQuality')?.value==='2')loadFoliage();
+   foliageIndex?.(on);
+ };
 }
 
 
@@ -813,12 +823,13 @@ setLight(0);
   ctx.fillStyle=grd;ctx.fillRect(x-rad0,z-rad0,2*rad0,2*rad0)
  }
  // 树荫随日照切换。局部阴影仅覆盖老一中，并与实时建筑阴影叠加。
- const canopy=document.createElement('canvas');const texels=2048;
+ const canopy=document.createElement('canvas');const texels=1024;
  canopy.width=canopy.height=texels;
  const sunSlope={value:new T.Vector2()};
  const shadeCtx=canopy.getContext('2d'),leafShade=new T.CanvasTexture(canopy);
  leafShade.flipY=false;
  refreshShade=(direction,weight)=>{
+   if(startingWalk&&!direction)return;
    shadeCtx.setTransform(1,0,0,1,0,0);shadeCtx.fillStyle='white';shadeCtx.fillRect(0,0,texels,texels);
    const light=direction||(walkMix.value&&sunIndex===0?[-815,652,188]:presetsSun[sunIndex][1]),dx=-light[0]/light[1],dz=-light[2]/light[1];
    const strength=weight??[.29,.3,.33,.054,.145,.09,.023][sunIndex];
@@ -830,9 +841,9 @@ setLight(0);
      if(x<120||x>545||z<195||z>632||(walkMix.value&&isWalkTree(x,z)))continue;
      const h=4.4+R*1.04;
      shadeCtx.fillStyle='rgba(0,0,0,'+strength+')';
-     for(let j=0;j<124;j++){
+     for(let j=0;j<48;j++){
        const t=6.283*r(),q=R*Math.sqrt(r()),y=h+(r()-.5)*R;
-       shadeCtx.beginPath();shadeCtx.ellipse(x+dx*y+q*C(t),z+dz*y+q*S(t),.21*R,.135*R,t,0,6.284);shadeCtx.fill();
+       shadeCtx.beginPath();shadeCtx.ellipse(x+dx*y+q*C(t),z+dz*y+q*S(t),.32*R,.21*R,t,0,6.284);shadeCtx.fill();
      }
    }
    // Project individual Blender branch tips along the current solar direction.
@@ -840,9 +851,9 @@ setLight(0);
      shadeCtx.fillStyle='rgba(0,0,0,'+Math.min(.31,strength*.93)+')';
      for(const [x,y,z,radius] of walkLeafTips){
        const cx=x+y*dx,cz=z+y*dz;
-       for(let i=0;i<12;i++){
+       for(let i=0;i<5;i++){
          const a=i*2.4+.42*r(),dr=radius*Math.sqrt(r()),h=radius*.43*(r()-.5);
-         const w=radius*(.14+.25*r());
+         const w=radius*(.21+.37*r());
          shadeCtx.beginPath();
          shadeCtx.ellipse(cx+dr*C(a)+dx*h,cz+dr*S(a)+dz*h,w,w*.52,a,0,6.2832);
          shadeCtx.fill();
@@ -856,6 +867,8 @@ setLight(0);
  const vertex='varying vec3 ap;varying vec3 an;\n';
  const walkLight=new T.TextureLoader().load('@@asset:walk-light.png@@',()=>{if(walkMix.value)draw()});
  walkLight.flipY=false;
+ const bakedGround={mask,leafShade,walkLight};
+ scene.userData.bakedGround=bakedGround;
  const head='uniform float tripNight;uniform sampler2D campusGrain;uniform vec3 wallTint,roadTint,rubberTint,pavingTint;uniform vec2 sunSlope;uniform sampler2D walkLight;uniform float walkMix;uniform sampler2D leafShade;uniform sampler2D groundAO;\n'+vertex+
  'float aHash(vec2 p){vec3 u=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));u+=dot(u,u.yzx+33.33);return fract((u.x+u.y)*u.z);}\n';
  const porcelain=`
@@ -1053,7 +1066,7 @@ setLight(0);
   }
  `;
  for(const obj of scene.children){
-  if(!obj.isMesh||obj.userData.groundPaint||!obj.material.vertexColors||obj.material.map)continue;
+  if(!obj.isMesh||obj.isInstancedMesh||obj.userData.groundPaint||!obj.material.vertexColors||obj.material.map)continue;
   const mat=obj.material,prior=mat.onBeforeCompile.bind(mat),key=mat.customProgramCacheKey();
   const schoolWall=/一中 · (建筑 0[234]|勤学楼勤思楼|拱廊蓝窗|内院外廊|教学内院窗台|篮球场三层外廊|三层楼西端|六层回廊|电视支架与山墙|宿舍粉砖|宿舍背廊)/.test(obj.name);
   const vine=/花廊和庭院|石径与园凳|排水篦与石阶/.test(obj.name);

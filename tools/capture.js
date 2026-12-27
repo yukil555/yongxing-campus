@@ -42,6 +42,13 @@ async () => {
   const list=[];
   for (const child of scene.children) {
     child.traverse(m=>{
+      if(m.isInstancedMesh && m.userData.crown){
+        const tree=new THREE.Mesh(expandCanopy(m),m.material);
+        tree.name=m.name;
+        tree.matrixWorld.copy(m.matrixWorld);
+        list.push([tree,false]);
+        return;
+      }
       if (m.isMesh || m.isLineSegments) list.push([m,child===patchGroup]);
       else if (m.isLine || m.isPoints || m.isSprite) throw Error("Unsupported object: "+m.type);
     });

@@ -199,7 +199,8 @@ window.campusEvening=(()=>{
    if(document.hidden||(!walking&&!guide.offsetWidth)){pause();return}
    if(walking&&!player.active){last=0;return}
    if(!last){last=now;return}
-   if(now-last<(el('tripQuality').value==='0'?47:31))return;
+   if(!walking&&now-last<15)return;
+   if(walking&&now-last<32)return; // NPC animation only. The player runs on its own animation frame.
    const seconds=Math.min(1,(now-last)*.001);
    last=now;
    if(walking){

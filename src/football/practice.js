@@ -186,7 +186,7 @@ function createTouchGame(){
  const ball=makeBallPhysics(),b=ball.b;
  const keys=new Set(), held=[];
  const s={time:0,goals:0,outs:0,total:0,angle:0,look:0,speed:0,air:0,index:8,shoes:[],feet:[],manual:-1,b,info:'',flash:0,idle:0};
- let burst=1,stamina=1,legs=[1,1],touchWait=0,auto=null,prevSide=1,pending=0,notice=0,runCooldown=0,gesture=0;
+ let burst=1,stamina=20,legs=[1,1],touchWait=0,auto=null,prevSide=1,pending=0,notice=0,runCooldown=0,gesture=0;
  const controllers=[{},{ }];
  // Mouse samples retain their real spacing in the simulation. E.g. a 100 ms
  // sweep takes 100 simulated ms at every rate, preserving contact velocity.
@@ -217,7 +217,7 @@ function createTouchGame(){
  function clear(){clearStroke();keys.clear();held.length=0;if(s.manual>=0)s.release=.24;s.manual=-1;pending=0;gesture=0;auto=null}
  function reset(full=false,where='penalty'){
    clear();
-   if(full){stamina=burst=legs[0]=legs[1]=1;s.goals=s.outs=s.total=0;runCooldown=0}
+   if(full){stamina=20;burst=legs[0]=legs[1]=1;s.goals=s.outs=s.total=0;runCooldown=0}
    Object.assign(s,{x:0,z:where==='mid'?0:where==='close'?-35:-29.5,y:0,vy:0,vx:0,vz:0,look:0,yaw:0,speed:0,lean:0,drive:0,phase:0,air:0,manual:-1,held:0,mode:0,locked:false,settle:0,release:0,cool:0,over:'',wait:0,flash:0,info:'',swing:0,auto:-1,stamina,burst,legs,cap:3,effort:0,touches:0,lastFoot:-1,impact:0,ballSpeed:0});
    s.feet=[0,1].map(i=>({x:.132*side(i),f:.087,h:.003,angle:.047*side(i),pitch:0,dx:0,df:0,dh:0}));
    s.knees=[];s.contactPart='';s.juggles=0;s.juggleReady=false;s.best=full?0:s.best||0;s.serveSide=null;s.preparing=false;
@@ -297,7 +297,7 @@ function createTouchGame(){
   const fast=request&&!runCooldown;
   const ux=l*cos(s.look)+f*sin(s.look),uz=l*sin(s.look)-f*cos(s.look),amount=hypot(l,f);
   const base=fast?7:3,top=base+(manual?2:0);
-  const cap=(top*(.69+.31*stamina))*(fast?.79+.21*burst:1)*(.75+.25*min(...legs))*(1-.22*max(0,-f)-.105*abs(l));
+  const cap=(top*(.69+.31*stamina/20))*(fast?.79+.21*burst:1)*(.75+.25*min(...legs))*(1-.22*max(0,-f)-.105*abs(l));
   s.mode=(fast?2:0)+(manual?1:0);s.cap=cap;s.locked=manual&&(keys.has('KeyF')||keepLock);
   // The desired direction may reverse instantly. Momentum and support forces cannot.
   const vx0=s.vx,vz0=s.vz,speed=hypot(vx0,vz0),brake=amount<.01||ux*vx0+uz*vz0<-.15;
@@ -306,7 +306,7 @@ function createTouchGame(){
   s.lean=blend(s.lean,load,dt*12);
   s.drive=blend(s.drive,clamp(f-bf*.082,-1,1),dt*10);
   const balance=clamp(.98-.24*abs(load-s.lean)-.12*abs(s.lean)-(pending>0?.18:0),.42,1);
-  const capacity=(brake?9.6:fast?7.5:6.35)*(.72+.28*stamina)*(.77+.23*min(...legs))*balance*(s.y>.001?.055:1);
+  const capacity=(brake?9.6:fast?7.5:6.35)*(.72+.28*stamina/20)*(.77+.23*min(...legs))*balance*(s.y>.001?.055:1);
   const dx=ux*cap-vx0,dz=uz*cap-vz0,K=min(1,capacity*dt/max(1e-6,hypot(dx,dz)));
   s.vx+=dx*K;s.vz+=dz*K;s.x+=s.vx*dt;s.z+=s.vz*dt;
   for(const [key,vel,extent] of [['x','vx',28.15],['z','vz',43.74]]){
@@ -328,7 +328,7 @@ function createTouchGame(){
   const work=(fast?1:manual?.38:.09)*min(1,s.speed/3.7),turnCost=clamp(change*.13,0,1)*min(1,s.speed*.25);
   s.effort=work;
   burst=clamp(burst+dt*((work<.4?.095:.0)-work*.091-turnCost*.034),0,1);
-  stamina=clamp(stamina+dt*((s.speed<.5?.006:0)-work*.013-turnCost*.005),0,1);
+  stamina=clamp(stamina+dt*((s.speed<.5?.12:0)-work*.26-turnCost*.1),0,20);
   for(let i=0;i<2;i++){
    const drill=manual&&s.manual===i?gesture*.15+(s.locked?.028:.0)+.08*s.feet[i].h:0;
    const load=work*.029+drill+(manual&&i!==s.manual?.016:0);
@@ -740,7 +740,8 @@ function livePanel(){
  const isManual=s.manual>=0;
  textSlot('runVal',(s.speed*rate).toFixed(1));textSlot('runMode',s.air>.08?'腾空':s.speed<.035?'站立':strideNames[s.mode]);
  textSlot('goalNum',String(s.goals));textSlot('touchNum',String(s.total));
- for(const [name,ratio] of [['tlLong',s.stamina],['tlFast',s.burst],['tlL',s.legs[0]],['tlR',s.legs[1]]]){
+ textSlot('tlEnergy',s.stamina.toFixed(1)+'/20');
+ for(const [name,ratio] of [['tlLong',s.stamina/20],['tlFast',s.burst],['tlL',s.legs[0]],['tlR',s.legs[1]]]){
   const m=el(name);m.style.transform='scaleX('+ratio.toFixed(3)+')';m.style.backgroundColor=ratio<.18?'#ff925d':''
  }
  textSlot('footMode',isManual?(s.manual?'右脚':'左脚')+(s.settle>0?'换重心':s.locked?' · 锁踝':'接管'):s.release>0?'收脚中':'自动带球');
@@ -800,7 +801,7 @@ function paint(){
  shade(1,b.x,b.z,.31,.31,0,.66/(1+8*height));
  shade(2,b.x+v.x*b.y,b.z+v.z*b.y,.27,.43,az,.46/(1+height));
  for(let i=0;i<2;i++){const u=s.shoes[i];shade(3+i,u.x,u.z,.255,.42,-s.yaw-s.feet[i].angle,.58/(1+10*(s.feet[i].h+s.y)))}
- scene.background=skymap;scene.fog.density=.0017;renderer.render(scene,eye);livePanel()
+ scene.background=skymap;scene.fog.density=.0017;campusRender(eye,false,true);livePanel()
 }
 function update(t){
  g.wall+=t;
@@ -824,7 +825,7 @@ function run(now){
  flush(performance.now());
  frameId=0;if(!active||paused||document.hidden)return;
  paint();
- if(g.keys.size||s.manual>=0||s.speed>.003||s.y>0||b.y>.11001||s.ballSpeed>.013||s.wait>0||s.flash>0||s.info||s.release>0||s.burst<.999||s.stamina<.995||s.legs.some(x=>x<.998)||now<focusTime)frameId=requestAnimationFrame(run)
+ if(g.keys.size||s.manual>=0||s.speed>.003||s.y>0||b.y>.11001||s.ballSpeed>.013||s.wait>0||s.flash>0||s.info||s.release>0||s.burst<.999||s.stamina<19.9||s.legs.some(x=>x<.998)||now<focusTime)frameId=requestAnimationFrame(run)
 }
 function wake(){
  if(test||paused||!active)return;

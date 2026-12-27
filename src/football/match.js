@@ -7,14 +7,32 @@ function createCampusMatch(field,random=Math.random){
  const scale=L/75.5,body=.54,R=.234,halfTime=90;
  const formation=[[-.94,0],[-.59,.72],[-.64,.24],[-.64,-.24],[-.59,-.72],
    [-.39,0],[-.28,.46],[-.28,-.46],[-.13,.77],[-.015,0],[-.13,-.77]];
+ const maxEnergy=20;
+ // Paired positions have different jobs. Mirror the flanks for the other team.
+ // Pace, touch and passing are multipliers. Strength is in stamina points.
+ const profile=(name,pace,touch,pass,strength,finish=1)=>({name,pace,touch,pass,strength,finish});
+ const styles=[
+   profile('出击门将',.96,.88,1.04,.25),
+   profile('套边助攻',1.07,1.01,1.05,0),
+   profile('上抢中卫',.96,.89,.97,.65),
+   profile('补位中卫',.99,.91,1.05,.48),
+   profile('内收边卫',1.02,.98,1.04,.30),
+   profile('拦截屏障',1,.97,1.06,.48),
+   profile('全能跑动',1.04,1.04,1.03,.14),
+   profile('组织核心',.99,1.09,1.16,0),
+   profile('边路爆点',1.1,1.17,.99,-.18),
+   profile('抢点终结',1.03,1.01,.97,.23,1.18),
+   profile('内切射手',1.06,1.12,1.02,0,1.09)
+ ];
+ const role=i=>i<11?i:[0,4,3,2,1,5,7,6,10,9,8][i-11];
  const players=Array.from({length:22},(_,i)=>({
-   team:i<11?1:2,i:i%11,energy:10,phase:0,radius:body,x:0,z:0
+   team:i<11?1:2,i:i%11,role:role(i),style:styles[role(i)],energy:maxEnergy,phase:0,radius:body,x:0,z:0
  }));
  const ball={x:0,z:0,h:0,vx:0,vz:0,vy:0};
  const user=random()<.5?1:2;
- const m={players,user,ball,score:[0,0],half:1,time:0,owner:null,control:null,
+ const m={maxEnergy,target:null,throwIn:null,players,user,ball,score:[0,0],half:1,time:0,owner:null,control:null,
    waiting:false,paused:false,over:false,notice:'',noticeTime:0,breakTime:0};
- const team=t=>players.slice((t-1)*11,t*11);
+ const sides=[null,players.slice(0,11),players.slice(11)],team=t=>sides[t];
  const direction=t=>(t===1?1:-1)*(m.half===1?1:-1);
  const label=t=>t===1?'红蓝队':'白衣队';
  const nearest=(list,q)=>list.reduce((a,b)=>!a||dist(a,q)>dist(b,q)?b:a,null);
@@ -23,7 +41,8 @@ function createCampusMatch(field,random=Math.random){
  function say(text,seconds=1.6){m.notice=text;m.noticeTime=seconds}
  function resetBall(x,z){Object.assign(ball,{x,z,h:0,vx:0,vz:0,vy:0});release=passTarget=null;offside.clear()}
  function possess(p){
-   m.owner=p;lastTouch=p.team;release=passTarget=null;offside.clear();
+   if(m.owner)m.owner.skill=null;
+   m.target=null;m.owner=p;lastTouch=p.team;release=passTarget=null;offside.clear();
    p.think=.16+random()*.21;duelLock=.48;
    ball.vx=ball.vz=ball.vy=ball.h=0;
  }
@@ -32,12 +51,14 @@ function createCampusMatch(field,random=Math.random){
    for(const p of players){
      const d=direction(p.team),[a,b]=formation[p.i];
      const x=p.i===9?(p.team===t?-1.02:-(field.area===1?14.7:8.7)):a*L;
-     Object.assign(p,{x:d*x,z:d*(p.i===9&&p.team===t?-.62:b*W),fx:d,fz:0,vx:0,vz:0,speed:0,kick:0,challenge:0,think:0});
+     Object.assign(p,{x:d*x,z:d*(p.i===9&&p.team===t?-.62:b*W),fx:d,fz:0,vx:0,vz:0,speed:0,kick:0,challenge:0,think:0,foot:1,skill:null,cool:0,throwPose:null,follow:0});
    }
    m.control=team(user)[9];possess(team(t)[9]);m.waiting=manual;
    say(label(t)+'开球',2);
  }
  function stoppage(type,t,x=0,z=0){
+   m.target=m.throwIn=passTarget=null;
+   for(const q of players){if(q.follow)contain(q);q.skill=q.throwPose=null;q.follow=0}
    m.owner=null;restart={type,t,x,z};m.breakTime=type==='进球'?2:1.25;
    say(type==='进球'?label(3-t)+'进球！':type==='半场'?'半场休息 · 交换场地':label(t)+' · '+type,m.breakTime);
  }
@@ -45,7 +66,7 @@ function createCampusMatch(field,random=Math.random){
    const {type,t,x,z}=restart;restart=null;m.breakTime=0;
    if(type==='半场'){
      m.half=2;m.time=0;
-     for(const p of players)p.energy=min(10,p.energy+3);
+     for(const p of players)p.energy=min(maxEnergy,p.energy+3);
      lineup(3-user,false);return;
    }
    if(type==='进球'){lineup(t,false);return}
@@ -62,13 +83,109 @@ function createCampusMatch(field,random=Math.random){
      }
    }
    p.x=clamp(x-d,-L+.6,L-.6);p.z=clamp(z,-W+.6,W-.6);
-   p.fx=d;p.fz=0;possess(p);untouched=true;exempt=type!=='越位任意球';
+   p.fx=d;p.fz=0;possess(p);untouched=true;exempt=['界外球','球门球','角球'].includes(type);
    if(t===user)m.control=p;
+   if(type==='界外球')prepareThrow(p,x,z);
    say(label(t)+' · '+type);
+ }
+ // Input is relative to the carrier's heading. Without a direction, exit
+ // away from the closest defender, or back towards the pitch at the touchline.
+ function skill(p,kind,aim){
+   if(p.skill||p.cool>0)return;
+   const bike=kind==='bike',cost=(bike?.72:.94)/p.style.touch;
+   if(p.energy<cost+.45){if(p===m.control)say('体力不足 · 放慢脚步恢复',.8);return}
+   const near=nearest(team(3-p.team),p);
+   const lateral=aim?p.fx*aim.z-p.fz*aim.x:0;
+   let side=abs(lateral)>.18?sign(lateral):sign((near.x-p.x)*p.fz-(near.z-p.z)*p.fx)||1;
+   if(abs(p.z)>W-3&&side*p.fx*p.z>0)side=-side;
+   p.skill={kind,side,t:0,duration:(bike?.67:.49)/p.style.touch,ax:p.fx,az:p.fz,
+     foot:(ball.z-p.z)*p.fx-(ball.x-p.x)*p.fz,reach:(ball.x-p.x)*p.fx+(ball.z-p.z)*p.fz};
+   p.energy-=cost;p.cool=p.skill.duration+.45;p.kick=0;
+   m.waiting=untouched=exempt=false;
+   if(p===m.control)say(bike?'踩单车':'油炸丸子',p.skill.duration);
+ }
+ function glide(p,dt){
+   const s=p.skill,bike=s.kind==='bike',prev=s.t;
+   s.t=min(1,s.t+dt/s.duration);
+   const ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
+   const shift=t=>bike?1.42*ease((t-.52)/.48)-.23*Math.sin(Math.PI*min(1,t/.6)):1.76*ease((t-.15)/.77);
+   const ahead=t=>bike?.49*t+1.24*ease((t-.49)/.51):1.12*t;
+   const f=ahead(s.t)-ahead(prev),r=s.side*(shift(s.t)-shift(prev));
+   p.vx=(s.ax*f-s.az*r)/dt;p.vz=(s.az*f+s.ax*r)/dt;
+   p.x+=p.vx*dt;p.z+=p.vz*dt;contain(p);
+   p.speed=.25;p.phase+=dt*6;
+   if(s.t>=1){p.skill=null;p.foot=s.side;p.think=.13}
+ }
+ function carry(p){
+   const s=p.skill;
+   let foot=p.foot*.48,reach=.87+p.speed*(.14+.12*Math.sin(p.phase));
+   if(s){
+     const bike=s.kind==='bike',t=s.t;
+     const blend=clamp(t/.22,0,1);
+     // The decoy leg circles a nearly stationary ball. The two-touch move
+     // pushes from the trailing instep to the opposite foot before the exit.
+     const roll=bike?clamp((t-.50)/.24,0,1):clamp((t-.22)/.38,0,1);
+     foot=s.foot*(1-blend)+blend*s.side*((bike?-.09:-.40)*(1-roll)+.48*roll);
+     reach=s.reach*(1-blend)+blend*(.68+.19*roll);
+   }
+   ball.x=p.x+p.fx*reach-p.fz*foot;
+   ball.z=p.z+p.fz*reach+p.fx*foot;
+ }
+ // Throw-ins are a separate dead-ball state. Leave a short option even
+ // when all the teammates were on the other side of the pitch.
+ function prepareThrow(p,x,z){
+   const side=sign(z),inward=-side;
+   Object.assign(p,{x,z:side*(W+.34),fx:0,fz:inward,speed:0,kick:0,throwPose:0});
+   const options=team(p.team).filter(q=>q!==p&&q.i).sort((a,b)=>dist(a,p)-dist(b,p));
+   for(const [i,q] of options.slice(0,2).entries()){
+     if(dist(q,p)>18){
+       q.x=clamp(x+(i?-7:7)*direction(p.team),-L+2,L-2);
+       q.z=side*(W-(i?10:6));
+     }
+   }
+   for(const q of players){
+     q.speed=q.vx=q.vz=q.kick=0;
+     // A defender pushed towards the sideline can be clamped back onto the
+     // taker. Keep at least two metres clear after clamping at the corners.
+     if(q!==p&&abs(q.x-x)<3.5)q.z=side*min(q.z*side,W-3.55);
+   }
+   m.throwIn={p,age:0,wind:0,chosen:null,delay:p.team===user?4:.82};
+   throwStep(0,null,null);
+ }
+ function throwStep(dt,key,aim){
+   const state=m.throwIn,{p}=state,manual=p.team===user;
+   state.age+=dt;
+   if(!state.chosen){
+     const target=receiver(p,manual?aim:null,false,true);
+     if(manual)m.target=target;
+     if((manual&&key==='pass')||state.age>=state.delay)state.chosen=target;
+     state.target=target;
+   }
+   const q=state.chosen||state.target;
+   const r=dist(p,q)||1;
+   p.fx=(q.x-p.x)/r;p.fz=(q.z-p.z)/r;
+   if(state.chosen)state.wind+=dt;
+   const t=p.throwPose=min(1,state.wind/.42);
+   const swing=t*t*(3-2*t);
+   const reach=-.34+1.02*swing;
+   Object.assign(ball,{x:p.x+p.fx*reach,z:p.z+p.fz*reach,h:3.19+.18*Math.sin(t*Math.PI)});
+   if(t<1)return;
+   const range=dist(ball,q),flight=clamp(.46+range*.028,.67,1.48);
+   const factor=.08/(1-exp(-.08*flight));
+   ball.vx=(q.x-ball.x)*factor;ball.vz=(q.z-ball.z)*factor;
+   ball.vy=8.6*flight+(.55-ball.h)/flight;
+   p.energy=max(0,p.energy-.2);p.follow=.32;
+   release={p,lock:.4,thrown:true,entered:abs(ball.z)<=W+R};
+   m.throwIn=m.owner=null;untouched=exempt=false;offside.clear();passTarget=q;
+   if(manual)m.control=m.target=q;
+   say('掷界外球',.65);
  }
  // Compare stamina once per challenge, never once per animation frame.
  function chance(attacker,carrier){
-   return .04+.92/(1+exp(-.62*(attacker.energy-carrier.energy)));
+   const s=carrier.skill;
+   const protection=s&&s.t>.22&&s.t<.79?1.75*carrier.style.touch:0;
+   const edge=attacker.energy-carrier.energy+(attacker.style?.strength||0)-(carrier.style?.strength||0)-protection;
+   return .04+.92/(1+exp(-.62*edge));
  }
  function duel(q,p){
    if(duelLock>0||p!==m.owner||q.team===p.team)return;
@@ -86,7 +203,9 @@ function createCampusMatch(field,random=Math.random){
    for(let k=0;k<4;k++){
      let hit=false;
      for(let i=0;i<players.length;i++)for(let j=i+1;j<players.length;j++){
-       const a=players[i],b=players[j],dx=b.x-a.x,dz=b.z-a.z;
+       const a=players[i],b=players[j];
+       if(a.follow||b.follow)continue;
+       const dx=b.x-a.x,dz=b.z-a.z;
        if(abs(dx)>2*body||abs(dz)>2*body)continue;
        const r=hypot(dx,dz),overlap=a.radius+b.radius-r;
        if(overlap<=.00001)continue;
@@ -114,28 +233,31 @@ function createCampusMatch(field,random=Math.random){
    }
    return gap;
  }
- function receiver(p,aim,through=false){
-   const d=direction(p.team),line=offsideLine(p.team);
+ function receiver(p,aim,through=false,throwing=false){
+   const d=direction(p.team),line=exempt?Infinity:offsideLine(p.team);
    let best=null,value=-Infinity;
    for(const q of team(p.team)){
      if(q===p)continue;
      const r=dist(q,p)||1,advance=d*(q.x-p.x),space=dist(q,nearest(team(3-p.team),q));
      const align=aim?((q.x-p.x)*aim.x+(q.z-p.z)*aim.z)/r:0;
-     const score=align*29+min(10,space)+min(5,laneClear(p,q))*2.5+
-       advance*(through?1.32:1.03)-.39*r-(r<3?14:0)-(q.i===0?13:0)-
+     if(throwing&&(r>26||q.i===0))continue;
+     const score=align*(throwing?50:38)+min(10,space)+min(5,laneClear(p,q))*2.5+
+       advance*(throwing?.24:through?1.32:.73)-(throwing?.76:.48)*r-(r<3?14:0)-(q.i===0?13:0)-
        (!exempt&&q.x*d>line+.01?60:0)+(call>0&&q===m.control?55:0);
      if(score>value){best=q;value=score}
    }
-   return best;
+   return best||nearest(team(p.team).filter(q=>q!==p),p);
  }
  function strike(p,kind,aim=null,target=null){
    if(p!==m.owner)return;
    const d=direction(p.team),shot=kind==='shoot',through=kind==='through';
+   if(p.skill&&p===m.control)m.noticeTime=0;
+   p.skill=null;
    let x,z,power;
    if(shot){
      const keeper=team(3-p.team)[0],side=aim&&abs(aim.z)>.22?sign(aim.z):keeper.z>=0?-1:1;
-     x=d*(L+.45);z=side*mouth*.70+(random()-.5)*(1+(10-p.energy)*.32);
-     power=36+p.energy*1.16;ball.vy=clamp(dist(p,{x,z})*.16,2.2,8);
+     x=d*(L+.45);z=side*mouth*.70+(random()-.5)*(1+(maxEnergy-p.energy)*.16)/p.style.finish;
+     power=(36+p.energy*.58)*Math.sqrt(p.style.finish);ball.vy=clamp(dist(p,{x,z})*.16,2.2,8);
      p.energy=max(0,p.energy-1.15);
    }else{
      target=target||receiver(p,aim,through);
@@ -143,7 +265,7 @@ function createCampusMatch(field,random=Math.random){
      x=clamp(target.x+lead*target.vx+(through?d*9*scale:0),-L+1,L-1);
      z=clamp(target.z+lead*target.vz,-W+1,W-1);
      const range=hypot(x-ball.x,z-ball.z);
-     power=Math.sqrt((through?22:14)**2+2*5*range);
+     power=Math.sqrt(((through?22:14)*p.style.pass)**2+2*5*range);
      ball.vy=range>32?min(8,range*.14):0;
      p.energy=max(0,p.energy-.22);call=0;
      if(p===m.control)m.control=target;
@@ -154,7 +276,7 @@ function createCampusMatch(field,random=Math.random){
    const line=offsideLine(p.team);
    offside=new Set(exempt?[]:team(p.team).filter(q=>q!==p&&d*q.x>line+.01));
    untouched=exempt=false;lastTouch=p.team;m.owner=null;
-   release={p,lock:.31};passTarget=target;
+   release={p,lock:.31};passTarget=target;m.target=p.team===user?target:null;
  }
  function freeBall(dt){
    if(release)release.lock-=dt;
@@ -169,15 +291,22 @@ function createCampusMatch(field,random=Math.random){
        abs(ball.z)<mouth&&abs(ball.h+R-bar)<R+.12)){
      ball.x=sign(ball.x)*(L-.43);ball.vx*=-.7;ball.vy*=.55;passTarget=null;
    }
+   if(release?.thrown&&!release.entered){
+     if(abs(ball.z)>W+R)return;
+     release.entered=true;
+   }
    if(boundary())return;
    let best=null,range=Infinity;
    for(const q of players){
-     if(q===release?.p&&release.lock>0)continue;
+     if(q.follow||(q===release?.p&&release.lock>0))continue;
      const keeper=q.i===0&&q.x*direction(q.team)<-L+L*.28&&abs(q.z)<W*.53;
      const r=dist(q,ball);
      if(r<(keeper?1.45:1.05)&&ball.h<(keeper?3.12:1.16)&&r<range){best=q;range=r}
    }
    if(best){
+     if(release?.thrown&&best===release.p){
+       stoppage('二次触球任意球',3-best.team,best.x,best.z);return;
+     }
      if(offside.has(best)){stoppage('越位任意球',3-best.team,best.x,best.z);return}
      if(best.i===0&&best.team!==lastTouch)say('门将扑救');
      possess(best);
@@ -189,7 +318,7 @@ function createCampusMatch(field,random=Math.random){
    }
    if(abs(ball.x)<=L+R)return false;
    const attack=sign(ball.x)===direction(1)?1:2;
-   if(abs(ball.z)+R<mouth-.12&&ball.h+2*R<bar){
+   if(!release?.thrown&&abs(ball.z)+R<mouth-.12&&ball.h+2*R<bar){
      m.score[attack-1]++;stoppage('进球',3-attack);
    }else if(attack!==lastTouch){
      stoppage('角球',attack,sign(ball.x)*(L-1),sign(ball.z||1)*(W-1));
@@ -201,7 +330,7 @@ function createCampusMatch(field,random=Math.random){
    if(p.energy<.36)p.tired=true;
    if(p.energy>1.4)p.tired=false;
    const sprint=run&&!p.tired;
-   const speed=amount*(sprint?6.2+.4*p.energy:3.18)*(p===m.owner?.94:1);
+   const speed=amount*(sprint?(6.2+.2*p.energy)*p.style.pace:3.18)*(p===m.owner?.94:1);
    const oldX=p.x,oldZ=p.z;
    if(len>.001){
      p.fx=dx/len;p.fz=dz/len;
@@ -211,7 +340,7 @@ function createCampusMatch(field,random=Math.random){
    const v=hypot(p.vx,p.vz),running=sprint&&v>3.2;
    p.speed=min(1,v/8);p.phase+=dt*v*2*Math.PI/(running?3.38:2.06);
    const rate=(running?-.53:v<.1?.86:.35)-(m.owner===p&&v>.1?.55:0);
-   p.energy=clamp(p.energy+rate*dt,0,10);
+   p.energy=clamp(p.energy+rate*dt,0,maxEnergy);
    p.kick=max(0,p.kick-dt);p.challenge=max(0,p.challenge-dt);
  }
  function chase(p,x,z,fast,dt){
@@ -228,15 +357,19 @@ function createCampusMatch(field,random=Math.random){
      p.think=.24+random()*.38;
      const q=receiver(p,null);
      if(call>0&&p.team===user){strike(p,'pass',null,m.control);return}
-     if(p.i!==0&&r<min(36,L*.62)&&abs(p.z)<W*.45&&(laneClear(p,g)>1.15||r<15||random()<.72)){
+     if(!untouched&&pressure>1.8&&pressure<5&&p.style.touch>1.06&&p.cool<=0&&p.energy>3&&random()<.57){
+       skill(p,p.role===8?'bike':'croqueta',null);return;
+     }
+     if(p.i!==0&&r<min(33*p.style.finish,L*.62)&&abs(p.z)<W*.45&&(laneClear(p,g)>1.15||r<15||random()<.72)){
        strike(p,'shoot');return;
      }
-     if(p.i===0||untouched||(pressure<2.3&&((q.x-p.x)*d>-5||random()<.32))||((q.x-p.x)*d>5&&random()<.27&&laneClear(p,q)>1.8)){
-       strike(p,(q.x-p.x)*d>8&&random()<.29?'through':'pass',null,q);return;
+     if(p.i===0||untouched||(pressure<2.3&&((q.x-p.x)*d>-5||random()<.32))||((q.x-p.x)*d>5&&random()<(p.role===7?.62:.27)&&laneClear(p,q)>1.8)){
+       strike(p,(q.x-p.x)*d>8&&random()<(p.role===7?.61:.29)?'through':'pass',null,q);return;
      }
    }
    const avoid=pressure<6?sign(p.z-defender.z||1)*(6-pressure)*1.65:0;
-   chase(p,p.x+d*min(10,L-p.x*d-1),p.z*.79+avoid*.6,pressure<12||r<40||p.energy>5,dt);
+   const width=p.role===8&&r>26?1:p.role===10?.53:.79;
+   chase(p,p.x+d*min(10,L-p.x*d-1),p.z*width+avoid*.6,pressure<12||r<40||p.energy>10,dt);
  }
  function tactics(p,press,cover,line,dt){
    const d=direction(p.team),attacking=(m.owner?.team??lastTouch)===p.team;
@@ -266,14 +399,24 @@ function createCampusMatch(field,random=Math.random){
    const [u,v]=formation[p.i];
    // Move the back line together. Wide forwards stretch the pitch, midfielders offer triangles.
    let x=u*L+ahead*.61+(attacking?.52:.12)*L;
-   let z=v*W*(attacking?1:.77)+ball.z*(attacking?.16:.32);
+   let z=v*W*(attacking?1:.77)+d*ball.z*(attacking?.16:.32);
    if(attacking){
      if(p.i>=8){x=max(x,ahead+L*(p.i===9?.25:.17));z*=clamp(.84-ahead/L,.3,1)}
      if(p.i>=5&&p.i<=7)x=clamp(x,ahead-17*scale,ahead+14*scale);
+     const wing=sign(v),wide=d*ball.z*wing>0;
+     if(p.role===1&&wide){x=max(x,ahead+.09*L);z=.89*W*wing}
+     if(p.role===4){x=min(x,ahead-.16*L);z*=.57}
+     if(p.role===5){x=min(x,ahead-.2*L);z=d*ball.z*.28}
+     if(p.role===6)x+=.09*L;
+     if(p.role===7){x=ahead-7*scale;z=.33*W*wing+d*ball.z*.38}
+     if(p.role===8&&ahead<.62*L)z=.84*W*wing;
+     if(p.role===10)z*=.58;
+     if(p.role===9){x=max(x,line-3*scale);z=d*ball.z*.23}
      x=min(x,line-1,L-3);
    }else if(p.i<=4){
      const mark=nearest(team(3-p.team).slice(5),p);
-     if(dist(mark,p)<14){x=x*.45+(d*mark.x-2)*.55;z=z*.4+mark.z*.6}
+     if(p.role===3)x-=2*scale;
+     if(dist(mark,p)<(p.role===2?18:14)){x=x*.45+(d*mark.x-2)*.55;z=z*.4+d*mark.z*.6}
    }
    x=clamp(x,-L+4,L-3);z=clamp(z,-W+2,W-2);
    chase(p,x*d,z*d,hypot(x*d-p.x,z*d-p.z)>10*scale,dt);
@@ -286,6 +429,7 @@ function createCampusMatch(field,random=Math.random){
      return;
    }
    if(m.owner===p){
+     if(key==='bike'||key==='croqueta'){skill(p,key,aim);return}
      if(['shoot','pass','through'].includes(key)){m.waiting=false;strike(p,key,aim)}
    }else if(key!=='pass')return;
    else if(m.owner?.team===user){
@@ -300,6 +444,7 @@ function createCampusMatch(field,random=Math.random){
    if(m.breakTime){m.breakTime-=dt;if(m.breakTime<=0)resume();return}
    const d=direction(user),dx=input.forward*d,dz=input.right*d,len=hypot(dx,dz);
    const aim=len>.05?{x:dx/len,z:dz/len}:null;
+   if(m.throwIn){throwStep(dt,input.key,aim);return}
    if(input.key)command(input.key,aim);
    if(m.waiting&&!aim)return;
    m.waiting=false;m.time+=dt;call=max(0,call-dt);duelLock=max(0,duelLock-dt);
@@ -313,6 +458,14 @@ function createCampusMatch(field,random=Math.random){
      const fieldPlayers=team(t).slice(1).filter(p=>p!==m.control).sort((a,b)=>dist(a,ball)-dist(b,ball));
      const line=offsideLine(t);
      for(const p of team(t)){
+       p.cool=max(0,p.cool-dt);
+       if(p.follow>0){
+         p.follow=max(0,p.follow-dt);
+         p.throwPose=p.follow?2-p.follow/.32:null;
+         if(!p.follow)contain(p);
+         continue;
+       }
+       if(p.skill){glide(p,dt);continue}
        if(p===m.control&&(p!==passTarget||aim))drive(p,dx,dz,input.run,dt);
        else tactics(p,fieldPlayers[0],fieldPlayers[1],line,dt);
      }
@@ -325,14 +478,13 @@ function createCampusMatch(field,random=Math.random){
      const holder=m.owner;
      if(holder.speed>.02||holder!==p)untouched=exempt=false;
      if(!untouched){
-       const reach=.89+holder.speed*(.14+.12*Math.sin(holder.phase)),foot=.55;
-       // Carry on the outside of the boot so the ball stays visible from behind.
-       ball.x=holder.x+holder.fx*reach-holder.fz*foot;
-       ball.z=holder.z+holder.fz*reach+holder.fx*foot;
+       carry(holder);
        boundary();
      }
    }else freeBall(dt);
+   if(m.owner===m.control)m.target=receiver(m.owner,aim);
+   else m.target=passTarget?.team===user?passTarget:null;
  }
- lineup(user,true);
+ lineup(user,true);m.target=receiver(m.owner,null);
  return Object.assign(m,{tick,direction,label,chance,halfTime});
 }

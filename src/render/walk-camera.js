@@ -40,6 +40,12 @@ const walkCamera=(()=>{
     vec3 original=readScene(st);
     vec3 c=original;
     // Silver-lined cumulus in perspective, set well above the warm horizon.
+    #if FAST_LENS
+    if(sky>.5){
+      c=mix(c,mix(vec3(.99,.72,.50),vec3(.27,.48,.79),smoothstep(-.04,.48,ray.y)),dusk*.72);
+      c+=strength*vec3(.43,.23,.09)*pow(facing,48.);
+    }
+    #else
     if(sky>.5){
       float high=smoothstep(-.028,.422,ray.y);
       vec2 air=ray.xz/(max(ray.y,0.)+.18)*1.77;
@@ -71,6 +77,7 @@ const walkCamera=(()=>{
         c=mix(daylight,c,dusk);
       }
     }
+    #endif
     if(sky>.5&&(rain>.5||night>.001)){
       float up=smoothstep(-.05,.55,ray.y);
       vec2 uv=ray.xz/(max(ray.y,0.)+.18);
@@ -143,6 +150,9 @@ const walkCamera=(()=>{
     vec3 soft=vec3(0.),glow=vec3(0.);
     float contact=0.;
     vec2 direction=vec2(.87,.49);
+    #if FAST_LENS
+    soft=c*8.;
+    #else
     for(int i=0;i<8;i++){
       float radius=.24+float(i)*.11;
       vec3 nearColor=readScene(st+delta*direction*1.04);
@@ -156,6 +166,7 @@ const walkCamera=(()=>{
       direction=mat2(-.737,.676,-.676,-.737)*direction;
     }
     c*=1.-.38*contact/8.;
+    #endif
     // The same scene, sun vector, depth and sky feed both colour profiles.
     vec3 natural=c*mix(vec3(1.),vec3(.93,.985,1.07),.74*dusk);
     natural+=glow*.005*(1.-sky);
@@ -170,6 +181,7 @@ const walkCamera=(()=>{
       vec3 dayGrade=c;
       // Depth samples prevent amber light bleeding through the school and tree trunks.
       vec3 localSun=sunDir*basis;
+      #if !FAST_LENS
       if(localSun.z<-.15){
         vec2 toward=.5-localSun.xy/(2.*localSun.z*lens)-st;
         float veil=0.;
@@ -179,6 +191,7 @@ const walkCamera=(()=>{
         }
         c+=vec3(.022,.010,.0027)*pow(facing,11.)*veil*(1.-sky);
       }
+      #endif
       c+=vec3(.054,.021,.006)*pow(facing,5.)*smoothstep(8.,100.,dist);
       c*=mix(vec3(.91,.97,1.035),vec3(1.06,.989,.94),smoothstep(.05,.65,c.g));
       c=mix(dayGrade,c,dusk);
@@ -199,17 +212,17 @@ const walkCamera=(()=>{
     float grain=(hash(gl_FragCoord.xy)+hash(gl_FragCoord.yx+3.76)-1.);
     gl_FragColor.rgb+=grain*memory*mix(.026,.007,light);
  }`;
- function render(camera){
+ function render(camera,tier=2){
    renderer.getDrawingBufferSize(size);
    if(!target){
      target=new T.WebGLRenderTarget(size.x,size.y,{
-       type:hdr?T.HalfFloatType:T.UnsignedByteType,
-       samples:hdr&&size.x*size.y<=2600000?2:0,
+       type:tier===2&&hdr?T.HalfFloatType:T.UnsignedByteType,
+       samples:tier===2&&hdr&&size.x*size.y<=2600000?2:0,
        depthTexture:new T.DepthTexture(size.x,size.y,T.UnsignedIntType)
      });
      uniforms.source.value=target.texture;uniforms.zMap.value=target.depthTexture;
      quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
-       uniforms,fragmentShader,depthTest:false,depthWrite:false,
+       uniforms,fragmentShader,defines:{FAST_LENS:tier<2?1:0},depthTest:false,depthWrite:false,
        vertexShader:'varying vec2 st;void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}'
      }));
      quad.frustumCulled=false;screen.add(quad);

@@ -67,7 +67,7 @@
 
     // 将同一骨节的各部分直接写入一份索引网格。环形断面按自下而上的顺序采样。
     function mesh(parent,key,build,material=mat){
-      const pos=[],colors=[],ix=[],uv=[];
+      const pos=[],colors=[],ix=[],uv=[],coarse=[];
       function point(x,y,z,colour,u=0,v=0){
         const c=col(colour);pos.push(x,y,z);colors.push(c.r,c.g,c.b);uv.push(u,v);
       }
@@ -87,6 +87,21 @@
         });
         for(let a=1;a<count-1;a++){
           const r=start+(rows.length-1)*N;ix.push(start,start+a+1,start+a,r,r+a,r+a+1);
+        }
+        // 远景保留截面两端、球衣纹理接缝和封口，与近景共享顶点及关节。
+        if(h1-h0<.04&&rows.every(row=>row[1]<.04&&row[2]<.04))return;
+        const steps=Math.min(count,8),last=rows.length-1;
+        const col=k=>Math.round(k*count/steps)%N;
+        for(let j=0;j<last;j+=2){
+          const a=start+j*N,b=start+Math.min(j+2,last)*N;
+          for(let k=0;k<steps;k++){
+            const u=col(k),v=col(k+1);
+            coarse.push(a+u,a+v,b+u,a+v,b+v,b+u);
+          }
+        }
+        const end=start+last*N;
+        for(let k=1;k<steps-1;k++){
+          coarse.push(start,start+col(k+1),start+col(k),end,end+col(k),end+col(k+1));
         }
       }
       function oval(c,x,y,z,rx,ry,rz,ang=0,count=10,rings=6,tilt=0){
@@ -114,7 +129,10 @@
           const d=Math.hypot(x,y,z)||1;a.setXYZ(j,x/d,y/d,z/d);a.setXYZ(j+40,x/d,y/d,z/d);
         }
       }
-      triangles+=ix.length/3;asset.push({parent,key,geo,material});
+      const low=new T.BufferGeometry();
+      for(const key in geo.attributes)low.setAttribute(key,geo.attributes[key]);
+      low.setIndex(coarse);
+      triangles+=ix.length/3;asset.push({parent,key,geo,material,low});
     }
     mesh('torso','球衣',(f,o)=>{
       const rows=[[-.027,.153,.116],[.005,.16,.119],[.025,.157,.121],[.042,.165,.126],[.076,.162,.117],
@@ -238,12 +256,14 @@
       const upper=group('hip'+k,pelvis,side*.089*w),lower=group('knee'+k,upper,0,-A),ankle=group('ankle'+k,lower,0,-B);
       legs.push({side,arm,fore,upper,lower,ankle});
     }
-    for(const {parent,key,geo,material} of asset){
-      const m=new T.Mesh(geo,material);m.name=key;m.castShadow=m.receiveShadow=true;j[parent].add(m);
+    for(const {parent,key,geo,material,low} of asset){
+      const m=new T.Mesh(geo,material);m.name=key;m.userData.farGeometry=low;m.castShadow=m.receiveShadow=true;j[parent].add(m);
     }
     root.userData.sport={index:i,number:no,height:heights[i],triangles};
     Object.defineProperty(root.userData,'joints',{value:j,enumerable:false});
-    function pose(time=0,speed=0,phase=0,airborne=false,kicking=0){
+    function pose(time=0,speed=0,phase=0,airborne=false,kicking=0,matchPlayer=null){
+      const skill=matchPlayer?.skill,throwPose=matchPlayer?.throwPose;
+      const weight=skill?sin(PI*skill.t):0;
       const pace=sat(speed),run=ease((pace-.32)/.68),move=ease(pace/.29),air=sat(+airborne);
       const breath=sin(2.2*time+i*.36),swing=sin(phase),wave=cos(phase*2);
       const u=sat(1-kicking/.39),kick=ease(u/.16)*ease((1-u)/.26)*(1-air);
@@ -273,23 +293,51 @@
         }
         z+=(side*.273*s-z)*air;h+=((side>0?.282:.346)*s-h)*air;
         tip+=((side>0?.04:.95)-tip)*air;
+        leg.sweep=0;
+        if(skill){
+          const bike=skill.kind==='bike',first=side===skill.side;
+          const t=sat((skill.t-(first?0:bike?.5:.34))/(first?(bike?.66:.56):bike?.5:.66));
+          const swing=sin(PI*t);
+          // Local +X points to the player's left. Sweep over the ball, or
+          // open each instep in turn and cushion the second lateral touch.
+          const cross=bike&&first?-.30*cos(PI*t):-.085;
+          leg.sweep=side*cross*swing;
+          z+=(s*(bike&&first?.5:.37)-z)*swing;
+          h+=(s*(bike&&first?.35:.13)-h)*swing;
+          tip*=1-swing;
+        }
         leg.z=z;leg.h=h;leg.tip=tip;
         y=min(y,h+sqrt(max(.01,(A+B-.0001)**2-z*z)));
       }
       pelvis.position.set(lean,y,0);
       torso.rotation.set(.038+.188*pace+.062*air-.11*kick,-.145*swing*move+.23*lift*kick,-lean*1.25+.008*breath);
       head.rotation.set(-.105*pace+.015*breath,.081*swing*move+.083*(1-move)*sin(.84*time+i),lean*.68);
+      if(skill){
+        const sway=skill.side*weight*(skill.kind==='bike'?cos(PI*skill.t):-.55);
+        pelvis.position.x+=sway*.075;
+        torso.rotation.z-=.26*sway;torso.rotation.y+=.24*sway;
+      }
+      if(throwPose!=null){
+        torso.rotation.set(-.095+.24*ease(throwPose),0,0);
+        head.rotation.set(.06,0,0);
+      }
       for(const leg of legs){
         const {side,arm,fore,upper,lower,ankle,z,h,tip}=leg;
         const dy=y-h,bend=acos(max(-1,min(1,(dy*dy+z*z-A*A-B*B)/(2*A*B))));
         const angle=-atan2(z,dy)-atan2(B*sin(bend),A+B*cos(bend));
-        const roll=.032*side-lean*.65+.036*side*kick;
+        const roll=.032*side-lean*.65+.036*side*kick+leg.sweep;
         upper.rotation.set(angle,0,roll);
         lower.rotation.x=bend;
         ankle.rotation.set(tip-angle-bend,side*.051,-roll);
         arm.rotation.set(.081+.126*pace-side*(.251+.439*pace)*sin(phase+.078)*move+.22*side*air-.31*side*kick,
           0,side*(.107+.039*pace+.012*breath+.41*air+.49*kick));
-        fore.rotation.x=-.207-.976*pace-.107*side*swing*move-.29*kick;
+        fore.rotation.set(-.207-.976*pace-.107*side*swing*move-.29*kick,0,0);
+        arm.rotation.z+=side*.52*weight;
+        if(throwPose!=null){
+          const t=ease(throwPose),down=ease(throwPose-1);
+          arm.rotation.set(-2.74+.69*t+2.13*down,0,side*(-.046+.15*down));
+          fore.rotation.set(-1.48+.86*t+.41*down,0,-side*.052*(1-down));
+        }
       }
     }
     pose();

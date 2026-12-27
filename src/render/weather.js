@@ -1,28 +1,42 @@
 // Weather and render scale are independent of the lens colour profile.
 window.campusWeather=(()=>{
  const quality=el('tripQuality'),initialRatio=renderer.getPixelRatio();
+ const quick=quality.cloneNode(true);
+ quick.id='walkQuality';quick.setAttribute('aria-label','漫游画质');
+ el('walkingBar').append(quick);
+ quick.onchange=()=>{quality.value=quick.value;quality.onchange()};
  const options=[['tripDay',0],['tripRain',5],['tripStudy',6]];
+ let touring=false;
+ function fit(reset=false){
+   const tier=Number(quality.value);
+   const px=Math.max(1,canvas.clientWidth*canvas.clientHeight);
+   const ratio=reset?initialRatio:Math.min([.72,1,1.5][tier]*Math.min(1.12,devicePixelRatio),
+     Math.sqrt([480000,940000,2480000][tier]/px));
+   if(ratio!==renderer.getPixelRatio())renderer.setPixelRatio(ratio);
+ }
  function applyQuality(reset=false){
    const tier=Number(quality.value);
-   const px=innerWidth*innerHeight;
-   const ratio=reset?initialRatio:Math.min([.76,1.18,1.75][tier]*Math.min(1.12,devicePixelRatio),
-     Math.sqrt([820000,1740000,3600000][tier]/px));
-   const side=reset?3072:Math.min(renderer.capabilities.maxTextureSize,[1024,2048,3072][tier]);
+   const side=reset?3072:Math.min(renderer.capabilities.maxTextureSize,[512,1024,2048][tier]);
    if(sun.shadow.mapSize.x!==side){
      sun.shadow.map?.dispose();sun.shadow.map=null;
      sun.shadow.mapSize.set(side,side);renderer.shadowMap.needsUpdate=true;
    }
-   walkCamera.release();renderer.setPixelRatio(ratio);
+   walkCamera.release();fit(reset);
  }
  for(const [key,index] of options)el(key).onclick=()=>{setLight(index);draw()};
- quality.onchange=()=>{applyQuality();resize()};
+ quality.onchange=()=>{quick.value=quality.value;window.walkFoliage(!!walkMix.value);applyQuality();resize()};
  function sync(){
    for(const [key,index] of options)el(key).setAttribute('aria-pressed',String(index===sunIndex));
    window.tripFoley?.mix();
    window.campusNPC?.weather?.(sunIndex);
    window.routeDetails?.sync(sunIndex);
  }
- return {sync,enter(){applyQuality();sync()},leave(){applyQuality(true);window.tripFoley?.stop();sync()}};
+ return {
+   sync,
+   resize(){if(touring||window.__play?.active)fit()},
+   enter(){touring=true;applyQuality();sync()},
+   leave(){touring=false;applyQuality(true);window.tripFoley?.stop();sync()}
+ };
 })();
 // Approximate lamp positions on the verge. All geometry stays outside the centre line.
 window.routeDetails=(()=>{

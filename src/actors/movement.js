@@ -144,9 +144,9 @@ function wake(){
 const unpainted=new Map();
 function frame(now){
  raf=0;if(!api.active||document.hidden)return;
- if(now-last>=31){
+ if(now>last){
   unpainted.clear();
-  advance(clamp((now-last)/1000,.005,.12));last=now;
+  advance(clamp((now-last)/1000,.001,.25));last=now;
  }
  if(campusMatch.running||route.length||heldKeys.size||hypot(...stick)>.01||current().air||nextServe||now<idle)raf=requestAnimationFrame(frame)
 }

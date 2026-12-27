@@ -12,6 +12,17 @@ const campusMatch=(()=>{
    new T.MeshBasicMaterial({color:0xe5ff53,toneMapped:false}));
  const arrow=new T.Mesh(new T.ConeGeometry(.29,.46,4),ring.material);
  arrow.rotation.z=pi;scene.add(ring,arrow);ring.visible=arrow.visible=false;
+ // Ground projection tracks the ball vertically, not its predicted landing spot.
+ const projection=new T.Group();
+ projection.name='空中球 · 垂直投影';projection.renderOrder=30;
+ function hoop(inner,outer,color,y){
+   const mesh=new T.Mesh(new T.RingGeometry(inner,outer,36).rotateX(-pi/2),
+     new T.MeshBasicMaterial({color,toneMapped:false,depthWrite:false,transparent:true}));
+   mesh.position.y=y;mesh.renderOrder=30+projection.children.length;projection.add(mesh);
+ }
+ hoop(.49,.81,0x352611,0);hoop(.55,.75,0xffc53c,.006);hoop(0,.16,0xfff5cf,.01);
+ projection.visible=false;scene.add(projection);
+ const palmL=new T.Vector3(),palmR=new T.Vector3(),targetPos=new T.Vector3();
  const ui=makeMatchHud(handle);
  const go=ballButton('比赛 · 去开球点',()=>{
    if(photo)follow();
@@ -63,7 +74,7 @@ const campusMatch=(()=>{
  }
  function leave(){
    if(!game)return;
-   game=null;queued='';ui.show(false);ring.visible=arrow.visible=false;
+   game=null;queued='';ui.show(false);ring.visible=arrow.visible=projection.visible=false;
    clearInput();unpainted.clear();
    ({area,squad,selected,photo,yaw,tilt,radius}=saved);people=groups[squad];
    saved.actors.forEach((state,i)=>{const p=peopleOnPitch[i];Object.assign(p,state);pose(p)});
@@ -79,17 +90,43 @@ const campusMatch=(()=>{
      const q=game.players[i],[x,z]=world(field,q.x,q.z);
      Object.assign(p,{x,z,y:sportY,h:atan2(q.fx*field.c-q.fz*field.s,q.fx*field.s+q.fz*field.c),
        air:0,vy:0,speed:q.speed,phase:q.phase,kicking:q.kick,region:area});
-     p.model.root.visible=true;pose(p);
+     p.model.root.visible=true;pose(p,q);
    }
    const p=current();ring.position.set(p.x,sportY+.038,p.z);arrow.position.set(p.x,sportY+3.75,p.z);
-   const b=game.ball;moveBall(field,b.x,b.z,b.h);ui.render(game,field);
+   const b=game.ball;
+   moveBall(field,b.x,b.z,b.h);
+   if(game.throwIn){
+     const q=game.throwIn.p,j=groups[q.team][q.i].model.root.userData.joints;
+     j.foreL.localToWorld(palmL.set(0,-.32,0));
+     j.foreR.localToWorld(palmR.set(0,-.32,0));
+     field.ball.position.lerpVectors(palmL,palmR,.5);
+   }
+   projection.visible=b.h>.12&&!game.throwIn&&!game.breakTime&&!game.over;
+   if(projection.visible){
+     projection.position.set(field.ball.position.x,sportY+.052,field.ball.position.z);
+     projection.scale.setScalar(1+Math.min(.35,b.h*.075));
+   }
+   ui.render(game,field);
  }
  function step(dt,f,r,run){
    const half=game.half;
    game.tick(dt,{forward:f,right:r,run,key:queued});queued='';
-   const p=game.control,[x,z]=world(field,p.x,p.z);
-   const gain=half!==game.half?1:1-Math.exp(-dt*10);
+   const p=game.control,b=game.ball;
+   // Keep the ball in the narrow portrait viewport during a long switch.
+   const gap=hypot(b.x-p.x,b.z-p.z);
+   const flight=!game.owner&&!game.breakTime&&(game.target||b.h>.12);
+   const follow=game.throwIn?1:flight?1-Math.min(.38,5/Math.max(1,gap)):0;
+   const [x,z]=world(field,p.x+(b.x-p.x)*follow,p.z+(b.z-p.z)*follow);
+   const gain=half!==game.half?1:1-Math.exp(-dt*(follow?14:10));
    focus.x+=(x-focus.x)*gain;focus.y+=(z-focus.y)*gain;
+ }
+ function pointTarget(){
+   const q=game.target;
+   if(!q||game.paused||game.over||game.breakTime){ui.point(null);return}
+   gc.updateMatrixWorld();
+   const p=groups[q.team][q.i];
+   targetPos.set(p.x,sportY+(q===game.control?4.15:3.45),p.z).project(gc);
+   ui.point(targetPos,jerseyNos[q.team-1][q.i],!game.owner);
  }
  function camera(ar){
    const p=current(),b=field.ball.position,d=hypot(b.x-p.x,b.z-p.z);
@@ -118,13 +155,13 @@ const campusMatch=(()=>{
      if(ui.invite.hidden||!['Enter','Escape'].includes(c))return false;
      if(!e.repeat)handle(c==='Enter'?'join':'decline');
    }else{
-     const k={KeyX:'pass',KeyF:'shoot',KeyC:'through',Tab:'switch',Space:'switch',KeyP:'pause',Escape:'leave',Enter:'resume'}[c];
+     const k={KeyQ:'bike',KeyE:'croqueta',KeyX:'pass',KeyF:'shoot',KeyC:'through',Tab:'switch',Space:'switch',KeyP:'pause',Escape:'leave',Enter:'resume'}[c];
      if(!k)return false;
      if(!e.repeat&&(c!=='Enter'||game.over||game.paused))handle(k);
    }
    e.preventDefault();return true;
  }
- return {proximity,step,sync,camera,handle,key,leave,
+ return {proximity,step,sync,camera,pointTarget,handle,key,leave,
    wheel:dy=>{zoom=clamp(zoom*Math.exp(.001*dy),.72,1.6)},
    get game(){return game},get running(){return game&&!game.paused&&!game.over&&!game.waiting}};
 })();

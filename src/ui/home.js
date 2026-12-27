@@ -151,5 +151,9 @@ if(!school.active&&!window.__detail?.active&&!body.classList.contains('inPractic
  else el('all').click();
  if(['#room','#hall','#stairs'].includes(location.hash))school.visit(location.hash==='#room'?9:location.hash==='#hall'?10:11,true)
 }else if(school.active)mode.near(school.status());
+if(startingWalk){
+ startingWalk=false;
+ if(!window.__play?.active)draw();
+}
 
 })();

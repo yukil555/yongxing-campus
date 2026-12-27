@@ -21,7 +21,7 @@ for(const m of [a,b]){
  step(m,60);assert.equal(m.time,0);
  step(m,12,{forward:1,run:true});
  const tired=m.control.energy;
- assert(tired<10&&m.ball.x*m.direction(m.user)>1);
+ assert(tired<20&&m.ball.x*m.direction(m.user)>1);
  step(m,5);assert(m.control.energy>tired);
  const rested=m.control.energy;
  step(m,4,{forward:1});assert(m.control.energy<rested);
@@ -87,8 +87,8 @@ for(const pitch of [big,small]){
    step(m,1);
    if(m.owner)owners.add(m.owner);
    if(i%30===0)for(const p of m.players){
-     assert(p.energy>=0&&p.energy<=10);
-     assert(Math.abs(p.x)<pitch.length&&Math.abs(p.z)<pitch.width);
+     assert(p.energy>=0&&p.energy<=20);
+     assert(Math.abs(p.x)<pitch.length&&(p.follow||p===m.throwIn?.p?Math.abs(p.z)<=pitch.width+.35:Math.abs(p.z)<pitch.width));
    }
  }
  assert(m.over&&m.half===2);
@@ -96,3 +96,61 @@ for(const pitch of [big,small]){
  assert(owners.size>=10);
  console.log('Full time',pitch.area,m.score.join('-'),'players on ball:',owners.size);
 }
+
+for(const seed of [222,90000]){
+ const m=match(seed);
+ assert(m.players.every(p=>p.energy===20));
+ for(const t of [1,2]){
+   const styles=m.players.filter(p=>p.team===t).map(p=>p.style.name);
+   assert.equal(new Set(styles).size,11);
+ }
+ for(const key of ['bike','croqueta'])for(const right of [-1,1]){
+   const g=match(seed),p=g.owner,z=p.z;
+   step(g,1,{key,right});
+   assert.equal(p.skill.kind,key);assert(p.energy<20);
+   const paid=p.energy;
+   step(g,1,{key,right:-right});assert.equal(p.energy,paid);
+   assert.equal(p.skill.side,right);
+   step(g,Math.ceil(60*p.skill.duration));
+   assert(!p.skill&&p.cool>0);
+   assert((p.z-z)*g.direction(p.team)*right>1);
+   assert(Math.hypot(g.ball.x-p.x,g.ball.z-p.z)<1.4);
+ }
+ const preview=m.target;
+ step(m,1,{key:'pass'});
+ assert.equal(m.target,preview);assert.equal(m.target,m.control);
+}
+{
+ const g=match();g.owner.energy=.3;
+ step(g,1,{key:'bike'});
+ assert.equal(g.owner.skill,null);
+ assert(g.notice.includes('体力不足'));
+}
+for(const field of [big,small])for(const side of [-1,1]){
+ const m=match(222,field);
+ function out(){
+   Object.assign(m.ball,{x:field.length-1,z:(field.width+1)*side,h:0,vx:0,vz:0,vy:0});
+   step(m,1);assert(m.notice.includes('界外球'));
+   while(m.breakTime>0)step(m,1);
+   const p=m.throwIn.p;
+   assert.equal(p,m.owner);assert(p.z*side>=field.width&&p.fz*side<0);
+   assert(m.ball.h>3&&p.kick===0);
+   for(const q of m.players)if(q.team!==p.team){
+     assert(Math.hypot(q.x-p.x,q.z-side*field.width)>=3.49);
+   }
+ }
+ step(m,1,{key:'shoot'});
+ out();assert.notEqual(m.owner.team,m.user);
+ step(m,76);assert(!m.throwIn&&m.ball.vz*side<0);
+ out();assert.equal(m.owner.team,m.user);
+ const thrower=m.owner,spot=thrower.z,t=m.time;
+ step(m,16,{key:'shoot',forward:1});assert.equal(m.time,t);
+ assert.equal(thrower.z,spot);assert(m.target&&m.target.team===m.user);
+ step(m,10,{key:'pass'});assert(thrower.throwPose>0&&thrower.throwPose<1);
+ step(m,16);assert(!m.throwIn&&m.ball.h>3&&m.ball.vz*side<0);
+ assert.equal(m.control,m.target);assert.notEqual(m.control,thrower);
+ assert.equal(thrower.kick,0);
+ Object.assign(m.ball,{x:field.length+.5,z:0,h:.2,vx:0,vz:0,vy:0});
+ step(m,1);assert.equal(m.score[0],0);assert(m.notice.includes('球门球'));
+}
+console.log('Checked both skill directions, stamina, target and both touchlines on both pitches.');

@@ -254,6 +254,66 @@ const walkTrees=/*walk-trees*/[], walkMix={value:0},walkLeafTips=[];
 const isWalkTree=(x,z)=>walkTrees.some(([a,b])=>Math.hypot(x-a,z-b)<.17);
 const treeOrigins=[],leafPositions=[];const leafCluster=new T.IcosahedronGeometry(1,1);
 const branchGeo=new T.CylinderGeometry(.64,1,1,6).toNonIndexed();
+// Keep the trunks in the collision mesh. Group crown instances by neighbourhood
+// so the camera can reject entire blocks and reuse the two shared leaf meshes.
+const canopyCells=new Map();
+function recordCrown(x,y,z,rx,ry,rz,colour,light,onWalk){
+ const key=Math.floor(x/56)+','+Math.floor(z/56)+','+onWalk;
+ let cell=canopyCells.get(key);
+ if(!cell)canopyCells.set(key,cell={onWalk,clusters:[]});
+ cell.clusters.push([x,y,z,rx,ry,rz,colour,light]);
+}
+// Only offline tools expand instance transforms into individual vertices.
+function expandCanopy(mesh){
+ const {position,normal,color}=mesh.userData.crown.near.attributes;
+ const n=position.count*mesh.count;
+ const g=new T.BufferGeometry(),v=new T.Vector3(),c=new T.Color();
+ for(const key of ['position','normal','color'])g.setAttribute(key,new T.BufferAttribute(new Float32Array(n*3),3));
+ const a=g.attributes,matrix=new T.Matrix4(),rotation=new T.Matrix3();
+ for(let i=0;i<mesh.count;i++){
+   mesh.getMatrixAt(i,matrix);mesh.getColorAt(i,c);
+   rotation.getNormalMatrix(matrix);
+   for(let j=0;j<position.count;j++){
+     const k=i*position.count+j;
+     v.fromBufferAttribute(position,j).applyMatrix4(matrix);
+     a.position.setXYZ(k,v.x,v.y,v.z);
+     v.fromBufferAttribute(normal,j).applyNormalMatrix(rotation);
+     a.normal.setXYZ(k,v.x,v.y,v.z);
+     a.color.setXYZ(k,c.r*color.getX(j),c.g*color.getY(j),c.b*color.getZ(j));
+   }
+ }
+ return g;
+}
+function buildCanopies(){
+ const far=new T.IcosahedronGeometry(1,0),near=leafCluster;
+ const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:1});
+ for(const g of [near,far]){
+   const v=g.attributes.position,col=[];
+   for(let i=0;i<v.count;i++){
+     const x=v.getX(i),y=v.getY(i),z=v.getZ(i);
+     const t=.99+.11*S(13.5*x+25*z+9.6*y);
+     v.setXYZ(i,t*x,t*y,t*z);
+     const shade=.71+.41*y+.08*S(31*x+23*z);
+     col.push(shade,shade,shade);
+   }
+   g.setAttribute('color',new T.Float32BufferAttribute(col,3));
+ }
+ const matrix=new T.Matrix4(),colour=new T.Color();
+ for(const cell of canopyCells.values()){
+   const mesh=new T.InstancedMesh(far,mat,cell.clusters.length);
+   let i=0;
+   for(const [x,y,z,w,h,d,c,l] of cell.clusters){
+     mesh.setMatrixAt(i,matrix.makeScale(w,h,d).setPosition(x,y,z));
+     mesh.setColorAt(i++,colour.copy(c).multiplyScalar(l));
+   }
+   mesh.name=(cell.onWalk?'旧校道':'校园绿化')+' · 分区树冠';
+   mesh.castShadow=mesh.receiveShadow=true;
+   mesh.userData.crown={near,far};
+   mesh.computeBoundingSphere();mesh.boundingSphere.radius+=2;
+   scene.add(mesh);
+ }
+ canopyCells.clear();
+}
 let fseed=7141;
 function rng(){fseed=fseed*16807%2147483647;return fseed/2147483647}
 function plant(x,z,r,k,d){treeOrigins.push([x,z,r]);
@@ -281,15 +341,9 @@ function plant(x,z,r,k,d){treeOrigins.push([x,z,r]);
   let phi=j*2.399+6*d,ax=j===0?0:(j<=9?.6:.36),u=ax*v*C(phi),w=ax*v*S(phi),b=(j===0?.11:(j<=9?-.23:.35))+.43*rng();
   const rr=v*(j===0?.74:.33+.2*rng()),hh=rr*(.74+.55*rng()),stretch=.8+rng()*.37;
   leafPositions.push([x+u,h+b*v,z+w,rr,hh,stretch,onWalk]);const lum=(.82+.42*rng())*(1+b*.36);
-  let prev=-1;
-  for(let n=0;n<p.length;n+=3){
-   let nx=p[n],ny=p[n+1],nz=p[n+2],t=.95+.16*S(13.5*nx+25*nz+9.6*ny+j*3.76);
-   active.p.push(x+u+rr*.76*t*nx,h+b*v+.76*t*ny*hh,z+w+rr*.76*stretch*t*nz);
-   temp.set(nx+u/v,ny+b+.19,nz+w/v).normalize();
-   active.n.push(temp.x,temp.y,temp.z);
-   let exposure=(.61+.47*ny+.17*rng())*lum;
-   active.c.push(tint.r*exposure,tint.g*exposure,tint.b*exposure)
-  }
+  recordCrown(x+u,h+b*v,z+w,rr*.76,hh*.76,rr*.76*stretch,tint,lum,onWalk);
+  // Preserve the old seeded layout after replacing per-vertex colour noise.
+  for(let n=0;n<p.length;n+=3)rng();
  }
  active=storePart
 }

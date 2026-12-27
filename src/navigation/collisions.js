@@ -14,7 +14,7 @@ function makeGround(scene,stage) {
     }
   }
   for(const m of scene.children) {
-    if(m.userData?.groundPaint || !m.isMesh || !m.material?.vertexColors || m.material.map || /枝梢|细叶/.test(m.name)) continue;
+    if(m.userData?.crown || m.userData?.groundPaint || !m.isMesh || !m.material?.vertexColors || m.material.map || /枝梢|细叶/.test(m.name)) continue;
     const p=m.geometry?.attributes?.position?.array;
     if(!p || m.geometry.index) continue;
     const sy=m.scale?.y ?? 1, oy=m.position?.y ?? 0;

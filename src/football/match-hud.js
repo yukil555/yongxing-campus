@@ -22,7 +22,7 @@ function makeMatchHud(onAction){
  #matchScore time{padding:0 12px;color:var(--lime);font-size:13px}
  #matchMenu{right:var(--right);top:var(--top)}
  #matchCall{left:50%;transform:translateX(-50%);top:calc(var(--top) + 54px);padding:7px 14px;white-space:nowrap;color:var(--lime)}
- #matchPlayer{left:var(--left);bottom:var(--bot);width:205px;padding:10px 13px}
+ #matchPlayer{left:var(--left);bottom:var(--bot);width:220px;padding:10px 13px}
  #matchPlayer div{display:flex;justify-content:space-between;align-items:center}
  #matchPlayer span{color:var(--lime);font-size:12px}
  #matchPlayer i{display:block;height:6px;border-radius:4px;background:#fff3;margin-top:7px;overflow:hidden}
@@ -32,6 +32,10 @@ function makeMatchHud(onAction){
  #matchKeys{bottom:var(--bot);right:var(--right);display:grid;grid-template-columns:repeat(2,auto);gap:6px}
  #matchKeys button{min-width:88px;min-height:41px}
  #matchKeys button:disabled{opacity:.52;cursor:default}
+ #passCursor{position:absolute;transform:translate(-50%,-50%);border-radius:18px;min-width:26px;padding:1px 5px;text-align:center;color:#a5fff7;background:#063932ef;border:2px solid #64f8ed;box-shadow:0 2px 6px #071e209e;font:bold 13px/20px Arial}
+ #passCursor.flight{background:#73fff4;color:#062a2a}
+ #passCursor:after{content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) rotate(var(--aim)) translateY(18px);border:6px solid transparent;border-top:8px solid #64f8ed;border-bottom:none;filter:drop-shadow(0 1px 1px #052b28)}
+ #matchKeys button:nth-child(n+5){color:#8cfff0;border-color:#75d4c576}
  #matchKeys button:nth-child(2){background:#e8ff74;color:#14392e}
  #pupilHud.inMatch #pupilJump{display:none}
  #pupilHud.inMatch #pupilTouch{bottom:calc(var(--bot) + 78px);right:calc(var(--right) + 152px)}
@@ -42,7 +46,7 @@ function makeMatchHud(onAction){
   #matchKeys{bottom:calc(var(--bot) + 73px);gap:5px}
   #matchKeys button{min-width:64px;padding:0 8px;min-height:46px;border-radius:20px}
   #matchKeys button kbd{display:none}
-  #matchPlayer{width:175px;padding:8px 10px;font-size:12px}
+  #matchPlayer{width:183px;padding:8px 9px;font-size:12px}
   #matchMap{left:auto;right:var(--right);transform:none;width:107px;height:65px}
   #matchScore span{padding:8px 7px;font-size:12px}
   #matchScore strong{font-size:16px;min-width:50px}
@@ -54,6 +58,7 @@ function makeMatchHud(onAction){
   #pupilHud.inMatch #pupilRun{width:51px;height:51px;font-size:12px}
  }
  @media(max-width:385px){#matchScore time{position:fixed;top:calc(var(--top) + 40px);left:var(--left);background:var(--panel);border-radius:6px}#matchCall{top:calc(var(--top) + 65px)}}
+ @media(max-height:500px){#matchKeys button{min-height:35px}#matchKeys{gap:3px}#matchMap{width:97px;height:60px}}
  @media(max-height:500px){#matchInvite{padding:11px;top:44%}#matchOverlay{padding:12px}#matchOverlay small{margin:3px 0 7px}}
  </style>
  <div class="glass" id="matchInvite" hidden role="dialog" aria-label="足球比赛">
@@ -61,12 +66,15 @@ function makeMatchHud(onAction){
   <div class="buttons"><button data-do="decline">继续漫游</button><button class="accent" data-do="join">上场踢球 ↵</button></div>
  </div>
  <div id="matchLive" hidden>
+  <div id="passCursor" hidden></div>
   <div class="glass" id="matchScore"><span class="red">红蓝</span><strong></strong><span class="white">白衣</span><time></time></div>
   <div class="buttons" id="matchMenu"><button data-do="pause">暂停</button><button data-do="leave">离场</button></div>
   <div id="matchCall" class="glass" role="status"></div>
   <div id="matchPlayer" class="glass"><div><b></b><span></span></div><i><em></em></i><small></small></div>
   <canvas id="matchMap" width="324" height="204" aria-label="球员位置图，进攻方向向上"></canvas>
-  <div id="matchKeys"><button data-do="pass"><span>短传</span><kbd> X</kbd></button><button data-do="shoot">射门<kbd> F</kbd></button><button data-do="through">直塞<kbd> C</kbd></button><button data-do="switch">切人<kbd> Tab</kbd></button></div>
+  <div id="matchKeys"><button data-do="pass"><span>短传</span><kbd> X</kbd></button><button data-do="shoot">射门<kbd> F</kbd></button><button data-do="through">直塞<kbd> C</kbd></button><button data-do="switch">切人<kbd> Tab</kbd></button>
+   <button data-do="bike">踩单车<kbd> Q</kbd></button><button data-do="croqueta">油炸丸子<kbd> E</kbd></button>
+  </div>
   <div id="matchOverlay" class="glass" hidden><b></b><small></small><div class="buttons"><button data-do="leave">返回校园</button><button class="accent" data-do="resume"></button></div></div>
  </div>`;
  const invite=el('matchInvite'),live=el('matchLive'),panel=el('matchOverlay'),map=el('matchMap');
@@ -74,6 +82,19 @@ function makeMatchHud(onAction){
  for(const b of root.querySelectorAll('[data-do]'))b.onclick=()=>onAction(b.dataset.do);
  function show(on){
    invite.hidden=true;live.hidden=!on;hud.classList.toggle('inMatch',on);
+ }
+ const cursor=el('passCursor');
+ function point(pos,no,flight){
+   cursor.hidden=!pos;
+   if(!pos)return;
+   const w=innerWidth,h=innerHeight,behind=pos.z>1;
+   const x=w*.5*(1+(behind?-pos.x:pos.x)),y=behind?h:h*.5*(1-pos.y)-22;
+   const cx=Math.max(27,Math.min(w-27,x)),cy=Math.max(74,Math.min(h-108,y));
+   const edge=cx!==x||cy!==y;
+   cursor.style.left=cx+'px';cursor.style.top=cy+'px';
+   cursor.style.setProperty('--aim',(edge?Math.atan2(cx-x,y-cy):0)+'rad');
+   cursor.classList.toggle('flight',flight);
+   if(cursor.textContent!==String(no))cursor.textContent=no;
  }
  function radar(m,f){
    const d=m.direction(m.user),x=p=>162+149*d*p.z/f.width,y=p=>102-91*d*p.x/f.length;
@@ -86,6 +107,11 @@ function makeMatchHud(onAction){
      ctx.fillStyle=p===m.control?'#e8ff74':p.team===1?'#ff6077':'#fbfaff';ctx.fill();
      ctx.strokeStyle='#112823';ctx.stroke();
    }
+   if(m.target){
+     ctx.strokeStyle='#61fff2';ctx.lineWidth=4;ctx.beginPath();
+     ctx.arc(x(m.target),y(m.target),12,0,Math.PI*2);ctx.stroke();
+     ctx.strokeStyle='#112823';ctx.lineWidth=2;
+   }
    ctx.beginPath();ctx.arc(x(m.ball),y(m.ball),5,0,Math.PI*2);ctx.fillStyle='#ffaf34';ctx.fill();ctx.stroke();
  }
  function render(m,f){
@@ -94,25 +120,33 @@ function makeMatchHud(onAction){
    score.querySelector('strong').textContent=m.score.join(' – ');
    score.querySelector('time').textContent=(m.half===1?'上':'下')+' '+two(Math.floor(t/60))+':'+two(t%60);
    info.querySelector('b').textContent=m.label(m.user)+' · '+jerseyNos[m.user-1][p.i]+' 号';
-   info.querySelector('span').textContent='体力 '+p.energy.toFixed(1);
-   const bar=info.querySelector('em');bar.style.transform='scaleX('+p.energy/10+')';bar.style.background=p.energy<3?'#ff9468':'';
+   info.querySelector('span').textContent='体力 '+p.energy.toFixed(1)+'/'+m.maxEnergy;
+   const bar=info.querySelector('em');bar.style.transform='scaleX('+p.energy/m.maxEnergy+')';bar.style.background=p.energy<5?'#ff9468':'';
    const opp=m.players.filter(q=>q.team!==m.user).sort((a,b)=>Math.hypot(a.x-p.x,a.z-p.z)-Math.hypot(b.x-p.x,b.z-p.z))[0];
    const near=Math.hypot(opp.x-p.x,opp.z-p.z)<4.8;
-   info.querySelector('small').textContent=roles[p.i]+'　'+(near?'对手体力 '+opp.energy.toFixed(1):own?'控球 · 向前进攻 ↑':ours?'队友控球':'向上进攻 ↑');
+   info.querySelector('small').textContent=roles[p.i]+' · '+p.style.name+(near?'　对手 '+opp.energy.toFixed(1):'');
    const call=el('matchCall');
-   call.textContent=m.waiting?m.label(m.user)+'开球 · 移动或短传开始':m.noticeTime?m.notice:'';
+   const throwing=!!m.throwIn;
+   const prompt=throwing&&own&&!m.throwIn.chosen?'方向选人 · 掷球 X · '+Math.ceil(m.throwIn.delay-m.throwIn.age)+' 秒后自动掷出':'掷界外球';
+   call.textContent=throwing?(own?prompt:'对方掷界外球'):m.waiting?m.label(m.user)+'开球 · 移动或短传开始':m.noticeTime?m.notice:'';
    call.hidden=!call.textContent||m.over||m.paused;
-   el('matchKeys').querySelector('span').textContent=own?'短传':ours?'要球':'抢断';
-   for(const key of ['shoot','through'])root.querySelector('[data-do="'+key+'"]').disabled=!own;
+   const pass=root.querySelector('[data-do="pass"]');
+   pass.querySelector('span').textContent=throwing?'掷球':own?'短传':ours?'要球':'抢断';
+   pass.disabled=throwing&&!own;
+   root.querySelector('[data-do="switch"]').disabled=throwing;
+   for(const key of ['shoot','through','bike','croqueta']){
+     const trick=key==='bike'||key==='croqueta';
+     root.querySelector('[data-do="'+key+'"]').disabled=!own||throwing||(trick&&p.cool>0);
+   }
    root.querySelector('[data-do="pause"]').textContent=m.paused?'继续':'暂停';
    panel.hidden=!m.over&&!m.paused;
    if(!panel.hidden){
      const diff=m.score[m.user-1]-m.score[2-m.user];
      panel.querySelector('b').textContent=m.over?(diff===0?'平局':diff>0?'你赢了':'比赛结束')+' · '+m.score.join(' – '):'比赛暂停';
-     panel.querySelector('small').innerHTML='WASD / 摇杆移动　Shift 加速<br>短传、要球或抢断 X　直塞 C　射门 F<br>Tab 切换队友　P 暂停　进攻方向 ↑';
+     panel.querySelector('small').innerHTML='WASD / 摇杆移动　Shift 加速<br>短传、要球或抢断 X　直塞 C　射门 F<br>踩单车 Q　油炸丸子 E　配合左右方向变向<br>青色号码为接球队友　金色圆环为球的投影<br>界外球按 X 双手掷出　Tab 切人　P 暂停';
      panel.querySelector('.accent').textContent=m.over?'再来一场':'继续比赛';
    }
    radar(m,f);
  }
- return {invite,show,render};
+ return {invite,show,render,point};
 }

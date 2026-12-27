@@ -101,9 +101,12 @@ with sync_playwright() as pw:
        require(view.id==='journey'&&el('tripStops').children.length===7,'gate route');
        const quality=el('tripQuality');
        let prevRatio=0;
-       for(const [level,side] of [[0,1024],[1,2048],[2,3072]]){
+       for(const [level,side] of [[0,512],[1,1024],[2,2048]]){
          quality.value=level;quality.onchange();
          require(sun.shadow.mapSize.x===side&&renderer.getPixelRatio()>prevRatio,'quality '+level);
+         require(el('walkQuality').value===quality.value,'walking quality '+level);
+         const pixels=renderer.domElement.width*renderer.domElement.height;
+         require(pixels>0&&pixels<=[480000,940000,2480000][level],'pixel budget '+level);
          prevRatio=renderer.getPixelRatio();
        }
        click('tripRain');click('laneNatural');
@@ -197,7 +200,7 @@ with sync_playwright() as pw:
          npc.update(.02);
          const q=ball.position;top=Math.max(top,q.y);
          best=Math.min(best,Math.hypot(q.x-rx,q.y-6.49,q.z-rz));
-         require(q.y>1.18&&q.y<9,'ball height');
+         require(q.y>=sportY+ball.geometry.parameters.radius-1e-5&&q.y<9,'ball height');
        }
        require(best<.01&&top>7.8,'rim crossing');
        click('tripRain');require(!court.visible&&!meeting.visible&&hall.visible,'wet day');
