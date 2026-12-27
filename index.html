@@ -77,7 +77,37 @@ function disk(x,z,r,h,col,y=0){stamp(cyl,x,z,y+h/2,r,r,h,0,col)}
 function move(x,z,u,v,a){return [x+u*C(a*rad)-v*S(a*rad),z+v*C(a*rad)+u*S(a*rad)]}
 function axis(x,z,a){return (u,v,w,d,h,col,y=0)=>box(...move(x,z,u,v,a),w,d,h,col,a,y)}
 function shape(points,h,col,y=0){let sh=new T.Shape(points.map(q=>new T.Vector2(q[0],-q[1])));let geo=new T.ExtrudeGeometry(sh,{depth:h,bevelEnabled:false}).rotateX(-Math.PI/2);stamp(geo,0,0,y,1,1,1,0,col)}
-function capsule(x,z,L,W,a,col,y){let p=axis(x,z,a);p(0,0,L-W,W,.19,col,y);for(let v of [-1,1])disk(...move(x,z,(L-W)/2*v,0,a),W/2,.19,col,y)}
+// One physical slab per playing surface. Colour, photos and markings share its Y.
+const sportY=.72,gymY=1.54,roadStripes=[];
+const flatRect=new T.PlaneGeometry().rotateX(-Math.PI/2).toNonIndexed();
+const flatCircle=new T.CircleGeometry(1,128).rotateX(-Math.PI/2).toNonIndexed();
+function groundPaint(mesh,order){
+ mesh.userData.groundPaint=true;
+ mesh.castShadow=false;
+ mesh.renderOrder=order;
+ Object.assign(mesh.material,{polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2,depthWrite:false});
+}
+function decal(g,x,z,w,d,col,a,y,order=6){
+ const prev=active;
+ layer('地面涂绘 '+order);
+ active.paintOrder=order;
+ stamp(g,x,z,y,w,d,1,a,col);
+ active=prev;
+}
+function paintAxis(x,z,a,y=sportY){
+ return (u,v,w,d,col,order)=>decal(flatRect,...move(x,z,u,v,a),w,d,col,a,y,order);
+}
+function stadium(x,z,L,W,a,base,inner,colour){
+ const D=(L-W)/2,points=[];
+ for(const s of [-1,1])for(let i=0;i<=96;i++){
+   const t=Math.PI*(i/96-.5);
+   points.push(move(x,z,s*(D+W/2*C(t)),s*W/2*S(t),a));
+ }
+ active.floorOnly=true;
+ shape(points,sportY-.24,base,.24);
+ paintAxis(x,z,a)(0,0,D*2,inner,colour,1);
+ for(const s of [-1,1])decal(flatCircle,...move(x,z,s*D,0,a),inner/2,inner/2,colour,0,sportY,1);
+}
 function line(x,z,X,Z,w,col,h=.1,y=.24){box((x+X)/2,(z+Z)/2,Math.hypot(X-x,Z-z),w,h,col,Math.atan2(Z-z,X-x)/rad,y)}
 let B=[];
 function building(x,z,w,d,f,a,kind=0){
@@ -140,8 +170,7 @@ layer('底座');let outline=[[78,254],[266,129],[397,156],[435,241],[564,279],[5
 shape(outline,10,'#93a59e',-10);shape(outline,2,'#c5c7b4',-1.98);
 layer('本部 · 场地');
 shape([[117,251],[292,157],[419,206],[412,268],[550,302],[508,425],[544,463],[514,641],[356,603],[229,517],[158,462],[179,353]],.22,'#d8d3c7');
-capsule(296,336,281,161,104,'#b35b46',.28);capsule(296,336,255,135,104,'#bb6954',.49);
-box(296,336,110,157,.2,'#629365',14,.57);
+stadium(296,336,281,161,104,'#b35b46',135,'#bb6954');
 layer('本部 · 楼群');
 building(174,306,63,65,3,14,2);building(467,309,126,28,6,13,0);building(441,377,99,23,5,13,0);building(509,356,68,20,5,103,0);building(463,426,47,22,2,103,2);
 ;{
@@ -266,10 +295,18 @@ function courtTrees(){
 
 
 
-layer('本部 · 球场');box(399,507,105,68,.32,'#b37255',14,.32);
-for(let i=-1;i<=1;i++){let [x,z]=move(399,507,i*33,0,14),p=axis(x,z,14);p(0,0,29,58,.12,'#f4e2c5',.65);p(0,0,28,57,.12,'#609686',.8);p(0,0,28,.5,.14,'#fbefd5',.93);for(let s of [-1,1])p(0,s*23,10,10,.12,'#c78062',.93)}
+layer('本部 · 球场');active.floorOnly=true;
+box(399,507,105,68,sportY-.32,'#b37255',14,.32);
+for(let i=-1;i<=1;i++){
+ const p=paintAxis(...move(399,507,i*33,0,14),14);
+ p(0,0,29,58,'#f4e2c5',2);
+ p(0,0,28,57,'#609686',3);
+ p(0,0,28,.5,'#fbefd5',4);
+ for(const s of [-1,1])p(0,s*23,10,10,'#c78062',4);
+}
 layer('初中 · 运动场');shape([[536,477],[784,533],[799,573],[751,767],[527,703],[511,599]],.22,'#c9c5b9');
-capsule(622,630,155,84,13,'#b15440',.27);capsule(622,630,136,65,13,'#84a766',.51);box(...move(622,630,-9,-41.7,13),199,10,.26,'#b15440',13,.26);
+stadium(622,630,155,84,13,'#b15440',65,'#84a766');
+box(...move(622,630,-9,-41.7,13),199,10,sportY-.26,'#b15440',13,.26);
 layer('初中 · 楼群');
 building(562,501,51,22,3,13,0);building(704,560,101,20,6,13,0);building(664,568,38,20,6,103,0);building(742,586,39,18,6,103,0);gymRoof();southernBlock();building(667,756,110,23,3,13,3);building(787,588,80,19,4,106,3);
 layer('绿地与步道');box(445,588,164,47,.38,'#91aa74',13,.3);box(432,415,49,24,.34,'#84a878',13,.3);
@@ -322,22 +359,25 @@ function plant(x,z,r,k,d){treeOrigins.push([x,z,r]);
 function tree(x,z,r){if(z>477&&z<497&&x>266&&x<290)return;if(x<375&&z>400&&z<477){let dx=x-281, dz=z-394, dd=Math.hypot(dx,dz);if(dd<82)return}if(x>508&&x<710&&z>560&&z<695){let u=(x-622)*.974+(z-630)*.225,v=-(x-622)*.225+(z-630)*.974;if(Math.hypot(Math.max(0,Math.abs(u)-36),v)<43||v<0&&v>-49)return}let k=rand(),d=rand();plant(x,z,r,k,d)}
 for(let [x,z,X,Z,n] of [[385,394,450,410,8],[368,423,440,441,8],[234,481,294,491,7],[360,555,433,571,9],[378,591,502,620,10],[548,662,683,693,12],[552,479,676,506,12],[730,724,749,728,3],[268,186,341,180,8],[139,384,153,448,7]])for(let j=0;j<n;j++)tree(x+(X-x)*j/n+rand()*3,z+(Z-z)*j/n+rand()*3,4.4+rand()*4.8);
 function stripe(x,z,L,W,a,y,c1,c2){
- let p=axis(x,z,a),N=x===296?24:14;
- for(let k=0;k<N;k++)p(-L/2+(k+.5)*L/N,0,L/N+.03,W,.08,k%2?c1:c2,y)
+ let p=paintAxis(x,z,a,y),N=x===296?24:14;
+ for(let k=0;k<N;k++)p(-L/2+(k+.5)*L/N,0,L/N+.03,W,k%2?c1:c2,2)
 }
 function track(x,z,A,R,n,step,a,y){
- let pts=[],p=axis(x,z,a),col='#efdcc8';
+ let p=paintAxis(x,z,a,y),col='#efdcc8';
  for(let j=0;j<=n;j++){
   let r=R-j*step;for(let s of [-1,1]){
-  p(0,s*r,A,.34,.035,col,y);
+  p(0,s*r,A,.34,col);
   for(let i=0;i<40;i++){
    let a1=-1.570796+Math.PI*(i+.5)/40;
-   box(...move(x,z,s*(A/2+r*C(a1)),r*S(a1),a),Math.PI*r/40+.03,.34,.035,col,a+90+s*a1/rad,y)
+   decal(flatRect,...move(x,z,s*(A/2+r*C(a1)),r*S(a1),a),Math.PI*r/40+.03,.34,col,a+90+s*a1/rad,y)
   }}
  }
 }
-function arc(x,z,r,a,b,y,w=.38,col='#f2eee2',N=36){
- for(let i=0;i<N;i++){let t=(a+(b-a)*(i+.5)/N)*rad;box(x+r*C(t),z+r*S(t),r*(b-a)*rad/N+.05,w,.065,col,90+t/rad,y)}
+function arc(x,z,r,a,b,y,w=.38,col='#f2eee2',N=36,rim=false){
+ for(let i=0;i<N;i++){let t=(a+(b-a)*(i+.5)/N)*rad;const X=x+r*C(t),Z=z+r*S(t),len=r*(b-a)*rad/N+.05;
+  if(rim)box(X,Z,len,w,.065,col,90+t/rad,y);
+  else decal(flatRect,X,Z,len,w,col,90+t/rad,y);
+ }
 }
 
 function yxRoundGoal(x,z,a,y,gx,s,span){
@@ -348,7 +388,7 @@ function yxRoundGoal(x,z,a,y,gx,s,span){
   };
   const white='#f1f3f1',base='#d6deda',tie='#805741',r=.117,wide=span/2;
   const prev=active;
-  layer('一中 · 白色钢管球门');
+  layer('一中 · 白色钢管球门');active.obstacleOnly=true;
   function pipe(A,B,radius,color,n=10){
     const P=point(...A),Q=point(...B),vec=Q.clone().sub(P);
     const g=new T.CylinderGeometry(radius,radius,vec.length(),n).toNonIndexed();
@@ -416,7 +456,7 @@ function yxRoundGoal(x,z,a,y,gx,s,span){
 }
 function pitch(x,z,L,W,a,y,big){
  let p=axis(x,z,a),lw=big?.255:.36,clr=big?'#eceddf':'#f6f2de';
- const mark=(u,v,dx,dz)=>p(u,v,dx,dz,.05,clr,y);
+ const ink=paintAxis(x,z,a,y),mark=(u,v,dx,dz)=>ink(u,v,dx,dz,clr);
  let rr=big?14:8;
  arc(x,z,rr,0,360,y,lw,clr);mark(0,0,lw,W);
  for(let s of [-1,1]){
@@ -431,43 +471,49 @@ function pitch(x,z,L,W,a,y,big){
     // 罚球弧和点球点。
     const spot=s*(gx-16),phi=a+(s>0?180:0);
     arc(...move(x,z,spot,0,a),14,phi-60,phi+60,y,.255,clr,24);
-    disk(...move(x,z,spot,0,a),.25,.055,clr,y);
+    decal(flatCircle,...move(x,z,spot,0,a),.25,.25,clr,0,y);
     continue;
   }
+  const prev=active;layer('树德 · 足球门架');active.obstacleOnly=true;
   for(let d of [-1,1]){p(s*gx,net*d/2,.46,.46,big?4.5:3.6,'#fff9ed',y);p(s*(gx+1.5),net*d/2,3,.35,.35,clr,y);p(s*(gx+3),net*d/2,.25,.25,2.5,clr,y)}
   p(s*gx,0,.38,net+.36,.4,clr,y+(big?4.35:3.5));p(s*(gx+3),0,.26,net,.2,clr,y+2.5);
   for(let k=0;k<=net;k+=1.25)p(s*(gx+3),k-net/2,.11,.11,2.5,clr,y)
+  active=prev;
  }
 }
 function hoop(x,z,a,y,s){
- let p=axis(x,z,a);p(0,0,2.15,1.35,.61,'#46504f',y);p(0,0,.33,.39,5.5,'#e8e9e6',y);p(0,-s,.31,2.2,.28,'#e9ebea',y+5.32);for(let i of [-1,1]){let g=new T.BoxGeometry(.12,.15,2.83).rotateX(s*.79).toNonIndexed();stamp(g,...move(x,z,i*.1,-s,a),y+4.28,1,1,1,a,'#e3e7e4')}p(0,-s*2,3.5,.24,1.93,'#e9efe4',y+4.98);arc(...move(x,z,0,-s*2.56,a),.51,0,360,y+5.34,.14,'#b75038',10)
+ const prev=active;layer('篮球架');active.obstacleOnly=true;
+ const foot=y;y=foot===gymY?1.85:1.15;
+ let p=axis(x,z,a);p(0,0,2.15,1.35,.61+y-foot,'#46504f',foot);p(0,0,.33,.39,5.5,'#e8e9e6',y);p(0,-s,.31,2.2,.28,'#e9ebea',y+5.32);for(let i of [-1,1]){let g=new T.BoxGeometry(.12,.15,2.83).rotateX(s*.79).toNonIndexed();stamp(g,...move(x,z,i*.1,-s,a),y+4.28,1,1,1,a,'#e3e7e4')}p(0,-s*2,3.5,.24,1.93,'#e9efe4',y+4.98);arc(...move(x,z,0,-s*2.56,a),.51,0,360,y+5.34,.14,'#b75038',10,true);
+ active=prev;
 }
 function fieldDecor(){
  layer('一中 · 跑道与足球场');
- track(296,336,120,80,6,2.08,104,.53);stripe(296,336,164,114,104,.78,'#738448','#485f37');pitch(296,336,151,99,104,.88,true);
- const v=axis(296,336,14);
+ track(296,336,120,80,6,2.08,104,sportY);stripe(296,336,164,114,104,sportY,'#738448','#485f37');pitch(296,336,151,99,104,sportY,true);
  for(let k=-1;k<=1;k++){
-  let [x,z]=move(399,507,k*33,0,14);arc(x,z,4.3,0,360,1.1,.4);
-  for(let t of [-1,1]){hoop(...move(x,z,0,t*27,14),14,1.15,t);arc(...move(x,z,0,t*24,14),11.4,t>0?194:14,t>0?374:194,1.1,.36);arc(...move(x,z,0,t*18,14),3.8,0,360,1.1,.29)}
+  let [x,z]=move(399,507,k*33,0,14);arc(x,z,4.3,0,360,sportY,.4);
+  for(let t of [-1,1]){hoop(...move(x,z,0,t*27,14),14,sportY,t);arc(...move(x,z,0,t*24,14),11.4,t>0?194:14,t>0?374:194,sportY,.36);arc(...move(x,z,0,t*18,14),3.8,0,360,sportY,.29)}
  }
  layer('树德 · 田径场与旗台');
- track(622,630,71,41.65,4,2.23,13,.55);
- stripe(622,630,96,49,13,.79,'#69a052','#87b45e');pitch(622,630,88,44,13,.89,false);
+ track(622,630,71,41.65,4,2.23,13,sportY);
+ stripe(622,630,96,49,13,sportY,'#69a052','#87b45e');pitch(622,630,88,44,13,sportY,false);
  let q=axis(622,630,13);
  for(let j=0;j<3;j++)q(0,-27,10-1.3*j,5.2-.4*j,.42,'#969590',.79+j*.42);
  disk(...move(622,630,0,-27,13),.32,19,'#aeb5b8',1.98);
- for(let i=0;i<5;i++)q(-9,-37.5-2.1*i,197,.26,.06,'#ebd4bc',.58);
- for(let i=0;i<4;i++)q(-75+i*3.8,-41.75,.4,8.6,.07,'#ead7c0',.64);
+ const ink=paintAxis(622,630,13);
+ for(let i=0;i<5;i++)ink(-9,-37.5-2.1*i,197,.26,'#ebd4bc');
+ for(let i=0;i<4;i++)ink(-75+i*3.8,-41.75,.4,8.6,'#ead7c0');
 }
 function gymRoof(){
  layer('树德 · 风雨球场');
  let a=13,x=742,z=674,p=axis(x,z,a);
  p(0,0,74,68,1,'#a1a2a0',.23);p(0,0,71,65,.3,'#719b86',1.24);
  for(let s of [-1,1]){
-  p(s*17,0,29,54,.13,'#eee8d0',1.53);p(s*17,0,28.1,53.1,.16,'#658c7a',1.67);
-  p(s*17,0,28.1,.4,.09,'#ece5cd',1.9);
-  arc(...move(x,z,s*17,0,a),3.4,0,360,1.88,.34);
-  for(let v of [-1,1])hoop(...move(x,z,s*17,v*26,a),a,1.85,v)
+  const ink=paintAxis(x,z,a,gymY);
+  ink(s*17,0,29,54,'#eee8d0',1);ink(s*17,0,28.1,53.1,'#658c7a',2);
+  ink(s*17,0,28.1,.4,'#ece5cd');
+  arc(...move(x,z,s*17,0,a),3.4,0,360,gymY,.34);
+  for(let v of [-1,1])hoop(...move(x,z,s*17,v*26,a),a,gymY,v)
  }
  let col='#45535c';
  for(let u=-33;u<=33;u+=11){
@@ -730,7 +776,7 @@ fieldDecor();
 ;(()=>{
   // f007、f008 俯视由球门向北是 3、2、1 片，长边与球门线平行。
   // 局部坐标向东为 u，向南为 v。尺寸按现有足球场及弯道内缘等比估算。
-  const p=axis(296,336,14), mark='#f5e8da';
+  const p=paintAxis(296,336,14), mark='#f5e8da';
   layer('一中 · 北弯道六片羽毛球场');
   for(let row=0;row<3;row++){
     const n=3-row,v=-89.4-13.85*row;
@@ -738,8 +784,8 @@ fieldDecor();
       const u=(j-(n-1)/2)*24.8;
       const k=1.54,L=6.7*k,W=3.05*k,short=1.98*k,t=.123;
       // 红面沿用原弯道内场，薄色块保留视频中稍浅的场地边界。
-      p(u,v,2*L,2*W,.018,(row+j)%2?'#c77160':'#c46f5f',.687);
-      const stripe=(x,z,w,d)=>p(u+x,v+z,w,d,.024,mark,.714);
+      p(u,v,2*L,2*W,(row+j)%2?'#c77160':'#c46f5f',2);
+      const stripe=(x,z,w,d)=>p(u+x,v+z,w,d,mark);
       // f058 的中心分区线止于前发球线，两侧之间留空。
       for(const s of [-1,1]){
         for(const z of [W,2.59*k])stripe(0,s*z,2*L+t,t);
@@ -1245,7 +1291,7 @@ way([[180,457],[220,469],[278,490],[345,479],[363,447]],8,gray);
 way([[528,640],[533,707],[702,743],[774,750],[798,645],[799,646]],9,gray);
 way([[279,628],[316,619],[385,607],[501,642],[568,725]],12,gray);
 way([[416,260],[525,288],[542,310],[510,443],[382,415]],7,gray);
-way([[293,654],[391,706],[610,763]],1.1,'#eee6c9',.35);
+roadStripes.push([[[293,654],[391,706],[610,763]],1.1,'#eee6c9']);
 shape([[253,530],[303,537],[348,561],[338,578],[265,581]],.32,'#96ad76',.26);
 shape([[379,399],[395,400],[459,416],[449,444],[376,428]],.21,moss,.32);
 for(let [x,z,X,Z,n] of [[417,268,526,294,11],[399,429,448,439,5],[400,410,431,419,4],[380,582,409,592,4],[349,180,391,204,6],[280,178,209,207,7],[125,338,145,418,8],[154,448,196,456,5],[584,472,723,502,12],[532,546,516,579,5],[529,565,576,575,6],[701,732,748,742,5],[567,730,605,739,4],[783,679,770,729,5],[404,652,485,674,7],[119,261,185,211,8]])for(let i=0;i<n;i++){let f=i/n;tree(x+(X-x)*f+rand()*6,z+(Z-z)*f+rand()*5,5+rand()*5.8)}
@@ -1501,15 +1547,15 @@ for(let i=0;i<7;i++){
 }
 for(let j=0;j<7;j++){let a=axis(522,630,13);a(-5,-20+j*5,2,.65,3.4,'#9f9e8f',.6)}
 for(let x of [-1,1]){
- let p=axis(622,630,13);
- for(let i of [-1,1])p(x*35,i*11,13,.26,.11,'#f4f0d5',.926);
- p(x*35,0,.28,22,.11,'#f4f0d5',.926);
+ let p=paintAxis(622,630,13);
+ for(let i of [-1,1])p(x*35,i*11,13,.26,'#f4f0d5');
+ p(x*35,0,.28,22,'#f4f0d5');
 }
 
 layer('一中 · 进校步道');
 way([[257.26588,599.98806],[271.26588,588.98806],[294.26588,571.98806],[329,539]],17,'#d5cabb',.7);
-way([[255.26588,596.98806],[268.26588,586.98806],[290.26588,567.98806],[325,535]],.6,'#eae4d6',.81);
-way([[260.26588,607.98806],[277.26588,595.98806],[300.26588,577.98806],[334,546]],.6,'#eae4d6',.81);
+roadStripes.push([[[255.26588,596.98806],[268.26588,586.98806],[290.26588,567.98806],[325,535]],.6,'#eae4d6']);
+roadStripes.push([[[260.26588,607.98806],[277.26588,595.98806],[300.26588,577.98806],[334,546]],.6,'#eae4d6']);
 
 ;(()=>{
   // A050、B081、B084、B088 估计的宿舍、停车场及庭园。
@@ -1691,9 +1737,9 @@ way([[260.26588,607.98806],[277.26588,595.98806],[300.26588,577.98806],[334,546]
 }
 {
  layer('树德 · 两端羽毛球线');
- const q=axis(622,630,13),lw=.2;
+ const q=paintAxis(622,630,13),lw=.2;
  for(let s of [-1,1]){
-   const mark=(u,v,w,d)=>q(55.2*s+u,v,w,d,.042,'#e0edd7',.926);
+   const mark=(u,v,w,d)=>q(55.2*s+u,v,w,d,'#e0edd7');
    for(let t of [-1,1]){
      for(let u of [5.58,4.72])mark(t*u,0,lw,24.58);
      for(let v of [12.22,10.84,3.62])mark(0,t*v,11.22,lw);
@@ -1703,18 +1749,22 @@ way([[260.26588,607.98806],[277.26588,595.98806],[300.26588,577.98806],[334,546]
  }
  layer('一中 · 三片篮球场红色中圈');
  for(let i=-1;i<=1;i++){
-   disk(...move(399,507,i*33,0,14),4.09,.06,'#b95153',.958);
+   decal(flatCircle,...move(399,507,i*33,0,14),4.09,4.09,'#b95153',0,sportY,5);
  }
 }
 {
  layer('一中 · 南弯道草地与外侧车道');
  const xy=(u,v)=>move(296,336,u,v,14),p=axis(296,336,14);
- const segment=(data,h,c,y)=>shape(data.map(a=>xy(...a)),h,c,y);
+ const ink=paintAxis(296,336,14);
+ const segment=(data,c)=>{
+   const g=new T.ShapeGeometry(new T.Shape(data.map(a=>new T.Vector2(a[0],-a[1])))).rotateX(-Math.PI/2).toNonIndexed();
+   decal(g,296,336,1,1,c,14,sportY,2);
+ };
  // 双三角所有顶点均位于内道半径67.52之内。
  for(let s of [-1,1]){
-   segment([[0,99],[s*44,99],[s*13,123],[0,110]],.074,'#75a246',.709);
-   p(s*36.5,90,18,10,.066,'#cba18b',.697);
-   p(s*36.5,90,16.5,8.5,.047,'#ddbaa1',.765);
+   segment([[0,99],[s*44,99],[s*13,123],[0,110]],'#75a246');
+   ink(s*36.5,90,18,10,'#cba18b',2);
+   ink(s*36.5,90,16.5,8.5,'#ddbaa1',3);
  }
  const curve=(theta,r)=>xy(r*C(rad*theta),60+r*S(rad*theta));
  function ribbonRoad(r1,r2,y,col){
@@ -1724,8 +1774,8 @@ way([[260.26588,607.98806],[277.26588,595.98806],[300.26588,577.98806],[334,546]
    shape(pts,.057,col,y);
  }
  ribbonRoad(80.9,94.3,.407,'#747b85');
- ribbonRoad(81,81.5,.471,'#deded7');
- ribbonRoad(93.6,94,.472,'#dddcd7');
+ for(const [r,w] of [[81.25,.5],[93.8,.4]])
+   roadStripes.push([Array.from({length:81},(_,i)=>curve(11+i*2,r)),w,'#deded7']);
  for(let a=15;a<=162;a+=7){
    const [x,z]=curve(a,82.52),r=a<60?3.35:a<90?5.23:7.3;if(a>67&&a<86)continue;if(a>=60)plant(x,z,r,.51,.46+.24*C(a));
    if(isWalkTree(x,z))layer('旧校道 · 附加树干');
@@ -1751,18 +1801,18 @@ way([[260.26588,607.98806],[277.26588,595.98806],[300.26588,577.98806],[334,546]
  const white='#ecede7',green='#285c49',asphalt='#646b71',curb='#acada6',steel='#626f70';
  const arc=(a,r=81.13)=>[r*C(a*rad),60+r*S(a*rad)];
  const poly=(ls,h,col,y)=>shape(ls.map(u=>xy(...u)),h,col,y);
- function link(points,w,c,h,y){for(let j=1;j<points.length;j++)line(...xy(...points[j-1]),...xy(...points[j]),w,c,h,y)}
+ function link(points,w){roadStripes.push([points.map(a=>xy(...a)),w,white])}
  layer('一中 · 东校道及球场岔路');
  p(86.94,-6,11.94,132,.14,asphalt,.436);
  const rim=[[81,60]],outer=[[92.91,60],[92.91,89],[95,91],[103,92],[138,92],[138,106],[92.3,106],[89.4,106.4],[86.4,108.4],[85.1,111.1],[85.1,172],[73.6,172],[73.6,137],[71,133],[54,136],[47,138]];
  for(let a=2;a<=56;a+=2)rim.push(arc(a,81));
  poly([...outer,...rim.slice().reverse()],.15,asphalt,.433);
  p(139,98.92,102,12.7,.055,asphalt,.608);
- link([[82.99,-72],[82.99,60],...Array.from({length:29},(_,i)=>arc(2*i+2,82.99))],.21,white,.045,.596);
- for(const [a,b] of [[-72,-42],[-21,7],[16,54],[66,87]])p(91.35,(a+b)/2,.19,b-a,.04,white,.59);
- link([[91.35,87],[91.75,89.64],[93,91.15],[95.8,92.88],[172,92.88]],.21,white,.038,.667);
- link([[172,104.44],[91.5,104.44],[88,105.26],[85.86,106.86],[84.32,110.38],[84.32,170]],.215,white,.035,.668);
- link([[74.55,170],[74.55,136.8],[73.57,134.35],[70.2,132.43],[67.22,132.4],[50.7,138.2]],.21,white,.034,.601);
+ link([[82.99,-72],[82.99,60],...Array.from({length:29},(_,i)=>arc(2*i+2,82.99))],.21);
+ for(const [a,b] of [[-72,-42],[-21,7],[16,54],[66,87]])link([[91.35,a],[91.35,b]],.19);
+ link([[91.35,87],[91.75,89.64],[93,91.15],[95.8,92.88],[172,92.88]],.21);
+ link([[172,104.44],[91.5,104.44],[88,105.26],[85.86,106.86],[84.32,110.38],[84.32,170]],.215);
+ link([[74.55,170],[74.55,136.8],[73.57,134.35],[70.2,132.43],[67.22,132.4],[50.7,138.2]],.21);
  layer('一中 · 2018绿白圆管护栏');
  // 圆管用六边形截面，开口留在门厅和弯道入口。
  const tube=new T.CylinderGeometry(1,1,1,6,1,true).toNonIndexed();
@@ -1964,23 +2014,23 @@ way([[260.26588,607.98806],[277.26588,595.98806],[300.26588,577.98806],[334,546]
 })();
 // 跑道标记和球架均以旧操场、三片球场的原坐标为基准。
 ;(()=>{
- const prev=active,track=axis(296,336,104),run=(u,v)=>move(296,336,u,v,104);
+ const prev=active,track=paintAxis(296,336,104),run=(u,v)=>move(296,336,u,v,104);
  const worn='#e4d6bc',metal='#71817e';
  layer('一中 · 田径标线');
  for(const s of [-1,1]){
-   track(39*s,73.76*s,.19,12.48,.032,worn,.548);
+   track(39*s,73.76*s,.19,12.48,worn);
    for(let lane=0;lane<6;lane++){
      const v=(68.56+lane*2.08)*s;
-     for(let u of [-48,-20,9,29])track(s*u,v-.83*s,.11,.4,.035,worn,.545);
+     for(let u of [-48,-20,9,29])track(s*u,v-.83*s,.11,.4,worn);
      const cv=document.createElement('canvas');cv.width=128;cv.height=192;
      const c=cv.getContext('2d');c.fillStyle='#f4e7ce';c.font='bold 165px Arial';c.textAlign='center';c.fillText(String(lane+1),64,154);
      const tex=new T.CanvasTexture(cv);tex.colorSpace=T.SRGBColorSpace;
      const m=new T.Mesh(new T.PlaneGeometry(1.37,1.89).rotateX(-Math.PI/2),new T.MeshStandardMaterial({map:tex,transparent:true,alphaTest:.3,roughness:1}));
-     const [x,z]=run(37.25*s,v);m.position.set(x,.563,z);m.rotation.y=(-104+(s>0?-90:90))*rad;
-     m.name='一中 · 跑道道次';m.receiveShadow=true;scene.add(m);
+     const [x,z]=run(37.25*s,v);m.position.set(x,sportY,z);m.rotation.y=(-104+(s>0?-90:90))*rad;
+     groundPaint(m,6);m.name='一中 · 跑道道次';m.receiveShadow=true;scene.add(m);
    }
  }
- layer('一中 · 篮架支撑与篮网');
+ layer('一中 · 篮架支撑与篮网');active.obstacleOnly=true;
  const pipe=new T.CylinderGeometry(1,1,1,5,1,true).toNonIndexed();
  function connect(a,b,r,c){
    const d=new T.Vector3(b[0]-a[0],b[2]-a[2],b[1]-a[1]);
@@ -2298,9 +2348,10 @@ const mottoShape=new T.Shape(mottoProfile.map(([u,v])=>new T.Vector2((u-658)*.02
  k(-79.3,8,15.8,56,.13,'#62696e',.634);
  k(-65.1,4,17.72,54,.123,'#62696e',.642);
  k(-66,42.6,17.67,4,.06,'#62696e',.582);
+ const drain=paintAxis(399,507,14);
  for(let n=-14;n<=14;n++){
-  for(let d of [-1,1])k(3.45*n,32.8*d,3.42,.78,.12,'#624e45',.71);
-  for(let d of [-1,1])for(let i=-4;i<=4;i++)k(3.45*n+.35*i,32.8*d,.131,.65,.074,'#3b332e',.833)
+  for(let d of [-1,1])drain(3.45*n,32.8*d,3.42,.78,'#624e45',2);
+  for(let d of [-1,1])for(let i=-4;i<=4;i++)drain(3.45*n+.35*i,32.8*d,.131,.65,'#3b332e',3)
  }
 }
 
@@ -3605,9 +3656,70 @@ for(const [id,[label]] of Object.entries(gardenViews)){
  const button=document.createElement('button');button.id=id;button.textContent=label;button.hidden=true;
  el('menu').appendChild(button);
 }
+// Clip the paint to each horizontal road face, including junctions with different elevations.
+// The road's own depth buffer hides paint on any covered faces.
+function roadPaint(parent,paths,name){
+ const faces=[],positions=[],colors=[];
+ for(const part of Object.values(parts)){
+   if(!/庭院 · 道路|进校步道|南弯道草地|东校道及球场岔路|广场与树池交界|三角树池与沥青|校门广场石材铺装|校门两侧门房/.test(part.name))continue;
+   const {p,n}=part;
+   for(let i=0;i<p.length;i+=9){
+     const y=p[i+1];
+     if(n[i+1]<.99||y<.27||y>1.07)continue;
+     const tri=[0,3,6].map(k=>[p[i+k],p[i+k+2]]);
+     const xs=tri.map(v=>v[0]),zs=tri.map(v=>v[1]);
+     faces.push({tri,y,x0:Math.min(...xs),x1:Math.max(...xs),z0:Math.min(...zs),z1:Math.max(...zs)});
+   }
+ }
+ function clip(poly,distance){
+   const result=[];
+   if(!poly.length)return result;
+   let a=poly.at(-1),da=distance(a);
+   for(const b of poly){
+     const db=distance(b);
+     if((da<0)!==(db<0)){
+       const t=da/(da-db);
+       result.push([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]);
+     }
+     if(db>=0)result.push(b);
+     a=b;da=db;
+   }
+   return result;
+ }
+ for(const [points,width,col] of paths)for(let i=1;i<points.length;i++){
+   const [x,z]=points[i-1],[X,Z]=points[i],L=Math.hypot(X-x,Z-z);
+   const c=(X-x)/L,s=(Z-z)/L,r=width/2,k=paint(col);
+   const u=([a,b])=>(a-x)*c+(b-z)*s,v=([a,b])=>(b-z)*c-(a-x)*s;
+   for(const f of faces){
+     if(f.x1<Math.min(x,X)-r||f.x0>Math.max(x,X)+r||f.z1<Math.min(z,Z)-r||f.z0>Math.max(z,Z)+r)continue;
+     let q=clip(f.tri,p=>u(p)+.018);
+     q=clip(q,p=>L+.018-u(p));
+     q=clip(q,p=>r+v(p));
+     q=clip(q,p=>r-v(p));
+     for(let j=2;j<q.length;j++)for(const [a,b] of [q[0],q[j-1],q[j]]){
+       positions.push(a,f.y,b);
+       colors.push(k.r,k.g,k.b);
+     }
+   }
+ }
+ const geo=new T.BufferGeometry();
+ geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+ geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+ geo.computeVertexNormals();
+ const mesh=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,roughness:.95}));
+ mesh.name=name;
+ mesh.receiveShadow=true;
+ groundPaint(mesh,6);
+ parent.add(mesh);
+}
+roadPaint(scene,roadStripes,'道路标线');
 for(let item of Object.values(parts)){
  let g=new T.BufferGeometry();for(let [k,v] of [['position',item.p],['normal',item.n],['color',item.c]])g.setAttribute(k,new T.Float32BufferAttribute(v,3));
- let mesh=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,roughness:.95}));mesh.name=item.name;mesh.castShadow=true;mesh.receiveShadow=true;scene.add(mesh)
+ let mesh=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,roughness:.95}));mesh.name=item.name;mesh.castShadow=true;mesh.receiveShadow=true;
+ if(item.floorOnly)mesh.userData.floorOnly=true;
+ if(item.obstacleOnly)mesh.userData.obstacleOnly=true;
+ if(item.paintOrder)groundPaint(mesh,item.paintOrder);
+ scene.add(mesh)
 }
 renderer.shadowMap.needsUpdate=true;
 const pc=new T.PerspectiveCamera(45,1,1.3,2500);let view={x:465,z:459,a:-.54,t:.79,d:895},drag;
@@ -4000,7 +4112,7 @@ function flatUV(label,source,cx,cz,u,v,w,h,a,y,quad,tilt=0){
  for(let i=-10;i<10;i++){
   let n=12,lo=Math.max(-67.84,i*96/14),hi=Math.min(67.84,(i+1)*96/14),off=(i%2)?414:520;
   for(let j=0;j<n;j++){
-   let p=(c,s)=>{let u=lo+(hi-lo)*c/n,v=s*edge(u);return [u,v,.875,548+v*4.0,off+30*c/n]};
+   let p=(c,s)=>{let u=lo+(hi-lo)*c/n,v=s*edge(u);return [u,v,sportY,548+v*4.0,off+30*c/n]};
    quad(p(j,-1),p(j,1),p(j+1,1),p(j+1,-1))
   }
  }
@@ -4010,17 +4122,17 @@ function flatUV(label,source,cx,cz,u,v,w,h,a,y,quad,tilt=0){
   for(let j=0;j<64;j++){
    function p(k,w){
     let ang=-Math.PI/2+Math.PI*(j+k)/64,r=32.55+w*9.38;
-    return asphalt(s*(35.5+C(ang)*r),s*S(ang)*r,.491,k,w)
+    return asphalt(s*(35.5+C(ang)*r),s*S(ang)*r,sportY,k,w)
    }
    quad(p(0,1),p(0,0),p(1,0),p(1,1))
   }
   for(let i=0;i<8;i++){
-   let p=(k,w)=>asphalt(s*(-35.5+71*(i+k)/8),-s*(32.53+w*9.36),.492,k,w);
+   let p=(k,w)=>asphalt(s*(-35.5+71*(i+k)/8),-s*(32.53+w*9.36),sportY,k,w);
    quad(p(0,1),p(0,0),p(1,0),p(1,1))
   }
  }
  for(let i=0;i<21;i++){
-  let p=(k,w)=>asphalt(-108.37+(i+k)*198.74/21,-46.66+w*9.9,.535,k,w);
+  let p=(k,w)=>asphalt(-108.37+(i+k)*198.74/21,-46.66+w*9.9,sportY,k,w);
   quad(p(0,0),p(0,1),p(1,1),p(1,0))
  }
  panel('树德 · 田径场连续胶面','#ebc2b8');
@@ -4112,16 +4224,16 @@ for(let j=-22;j<=22;j++){
   for(let i=0;i<stripes;i++){
     const id=i%2?'yxTurfB':'yxTurfA',q=full(id,9);
     flatUV('一中 · 草坪 '+(i+1),id,296,336,(i+.5-stripes/2)*164/stripes,0,
-      164/stripes+.002,114,104,.895,[q[0],q[3],q[2],q[1]]);
+      164/stripes+.002,114,104,sportY,[q[0],q[3],q[2],q[1]]);
   }
-  // 两直两弯接合在 u=±60。胶面在原场地顶 .47 与分道线底 .53 之间。
+  // 两直两弯接合在 u=±60。胶面与分道线共面。
   const r0=67.52,r1=79.79;
   for(const s of [-1,1]){
-    flatUV('一中 · 塑胶直道 '+s,'yxTrack',296,336,0,s*(r0+r1)/2,120,r1-r0,104,.498,full('yxTrack',4));
+    flatUV('一中 · 塑胶直道 '+s,'yxTrack',296,336,0,s*(r0+r1)/2,120,r1-r0,104,sportY,full('yxTrack',4));
     const g=new T.RingGeometry(r0,r1,80,1,s<0?Math.PI/2:-Math.PI/2,Math.PI);
     for(let i=0;i<g.attributes.uv.count;++i)g.attributes.uv.setXY(i,(i%81)*6/80,Math.floor(i/81));
     const m=new T.Mesh(g,picture('yxTrack')), [x,z]=move(296,336,s*60,0,104);
-    m.position.set(x,.498,z);
+    m.position.set(x,sportY,z);
     m.rotation.set(-Math.PI/2,-104*rad,0,'YXZ');
     m.name='一中 · 塑胶弯道 '+s;
     m.userData.src='yxTrack';
@@ -4141,14 +4253,15 @@ for(let j=-22;j<=22;j++){
  surface.map.generateMipmaps=false;
  surface.map.minFilter=T.LinearFilter;
  surface.map.anisotropy=1;
- function courtPatch(label,u,v,w,h,y,quad){
-  flatUV('一中 · 篮球场'+label,'court',399,507,u,v,w,h,14,y,quad);
+ function courtPatch(label,u,v,w,h,order,quad){
+  flatUV('一中 · 篮球场'+label,'court',399,507,u,v,w,h,14,sportY,quad);
   patchGroup.children.at(-1).material=surface;
+  patchGroup.children.at(-1).userData.paintOrder=order;
  }
- courtPatch('外围红面',0,0,105,68,.675,red);
+ courtPatch('外围红面',0,0,105,68,1,red);
  for(let i=-1;i<=1;i++){
-  courtPatch((i+2)+' 绿面',i*33,0,28,57,.926,green);
-  for(const side of [-1,1])courtPatch((i+2)+(side<0?' 北禁区':' 南禁区'),i*33,side*23,10,10,1.066,red);
+  courtPatch((i+2)+' 绿面',i*33,0,28,57,3,green);
+  for(const side of [-1,1])courtPatch((i+2)+(side<0?' 北禁区':' 南禁区'),i*33,side*23,10,10,4,red);
  }
 }
 
@@ -4604,6 +4717,8 @@ for(const m of patchGroup.children){
   if(['v24','v26','v28'].includes(m.userData.src))mat.color.setScalar(1.95);if(m.userData.src==='wx1808')mat.color.setScalar(1.29);if(m.name.includes('绿瓦前坡'))mat.color.setScalar(.59);litTextures.set(old,mat)
  }
  m.material=litTextures.get(old);m.receiveShadow=true;m.castShadow=false;
+ if(m.userData.paintOrder)groundPaint(m,m.userData.paintOrder);
+ else if(['yxTurfA','yxTurfB','yxTrack','grass'].includes(m.userData.src))groundPaint(m,3);
 }
 
 ;(()=>{
@@ -5003,7 +5118,7 @@ setLight(0);
   }
  `;
  for(const obj of scene.children){
-  if(!obj.isMesh||!obj.material.vertexColors||obj.material.map)continue;
+  if(!obj.isMesh||obj.userData.groundPaint||!obj.material.vertexColors||obj.material.map)continue;
   const mat=obj.material,prior=mat.onBeforeCompile.bind(mat),key=mat.customProgramCacheKey();
   const schoolWall=/一中 · (建筑 0[234]|勤学楼勤思楼|拱廊蓝窗|内院外廊|教学内院窗台|篮球场三层外廊|三层楼西端|六层回廊|电视支架与山墙|宿舍粉砖|宿舍背廊)/.test(obj.name);
   const vine=/花廊和庭院|石径与园凳|排水篦与石阶/.test(obj.name);
@@ -5673,7 +5788,7 @@ function makeGround(scene,stage) {
     }
   }
   for(const m of scene.children) {
-    if(!m.isMesh || !m.material?.vertexColors || m.material.map || /枝梢|细叶/.test(m.name)) continue;
+    if(m.userData?.groundPaint || !m.isMesh || !m.material?.vertexColors || m.material.map || /枝梢|细叶/.test(m.name)) continue;
     const p=m.geometry?.attributes?.position?.array;
     if(!p || m.geometry.index) continue;
     const sy=m.scale?.y ?? 1, oy=m.position?.y ?? 0;
@@ -5687,12 +5802,15 @@ function makeGround(scene,stage) {
       const x=p[k],z=p[k+2],X=p[k+3],Z=p[k+5],u=p[k+6],v=p[k+8];
       const dx=X-x,dz=Z-z,ex=u-x,ez=v-z, det=dx*ez-dz*ex;
       if(flat) {
-        if(Math.abs(det)<.003) continue;
+        // Posts and hoop bases still block sideways motion, but do not raise the feet.
+        if(m.userData?.obstacleOnly || Math.abs(det)<.003) continue;
         // 预存重心坐标的系数。
         insert({x,z,a:ez/det,b:-ex/det,c:-dz/det,d:dx/det,y:hi},
           Math.min(x,X,u),Math.min(z,Z,v),Math.max(x,X,u),Math.max(z,Z,v),false);
         continue;
       }
+      // Let the normal step-height check handle the edge of the playing slab.
+      if(m.userData?.floorOnly)continue;
       // 垂直面投影到地面的最长边。墙体两片三角形通常投成同一条边。
       const l0=dx*dx+dz*dz, l1=ex*ex+ez*ez, l2=(u-X)**2+(v-Z)**2;
       const len=Math.max(l0,l1,l2);
@@ -5715,8 +5833,6 @@ function makeGround(scene,stage) {
       const dx=x-t.x,dz=z-t.z, u=t.a*dx+t.b*dz, v=t.c*dx+t.d*dz;
       if(u>=-1e-6 && v>=-1e-6 && u+v<=1.000001) y=t.y;
     }
-    const sx=x-296,sz=z-336;
-    if(Math.abs(-.241922*sx+.970296*sz)<82 && Math.abs(.970296*sx+.241922*sz)<57)y=Math.max(y,.897);
     return y;
   }
   function move(x,z,dx,dz) {
@@ -13007,7 +13123,7 @@ const lab=el('touchLab'),surface=el('surface'),g=createTouchGame(),{s,b}=g;
 const {sin,cos,PI,max,min,hypot}=Math,clamp=(x,a,c)=>max(a,min(c,x));
 const world=new T.Group(),eye=new T.PerspectiveCamera(80,1,.024,1180);
 world.name='老一中 · 触球训练';world.rotation.y=166*PI/180;world.scale.setScalar(1.75);
-world.position.set(296,.915,336);scene.add(world);world.visible=false;
+world.position.set(296,sportY,336);scene.add(world);world.visible=false;
 const teams=['红蓝队','白衣队'],nos=[1,22,3,14,18,5,4,8,10,9,11,1,2,5,4,12,14,19,8,11,9,7];
 const wear=el('wear'),rigs=new Map();
 const school=window.__play;
@@ -13844,14 +13960,14 @@ function makeAfterClass({person,ground,cloth,ink,quad}){
  const toss=(a,b,t,d)=>a.clone().lerp(b,t).addScaledVector(up,.5*gravity*d*d*t*(1-t));
  const up=vec(0,1,0),bounceTimes=[1.49,2.17,5.46];
  const board=vec(-3.9,3.08,-16.48),wing=vec(5.61,3.05,-14.56),release=vec(-3.82,4.89,-16.56);
- const cradle=vec(1.52,2.92,-22.8),floor=vec(.32,1.21,-24.01);
+ const cradle=vec(1.52,2.92,-22.8),floor=vec(.32,sportY+.208,-24.01);
  function ballAt(t){
    if(t<.34)return wing.clone();
    if(t<1.06)return toss(wing,board,(t-.34)/.72,.72);
    if(t<1.15)return board.clone();
    if(t<2.51){
      const f=((t-1.15)/.68)%1;
-     return vec(-4.23+.33*cos(2*PI*f),1.21+1.87*(1-4*Math.min(f,1-f)**2),-16.48+.15*sin(2*PI*f));
+     return vec(-4.23+.33*cos(2*PI*f),floor.y+(board.y-floor.y)*(1-4*Math.min(f,1-f)**2),-16.48+.15*sin(2*PI*f));
    }
    if(t<3.23)return board.clone().lerp(release,s(t,2.64,3.23)).addScaledVector(up,-.41*cue(t,2.48,3.01,.25));
    if(t<4.36)return toss(release,rim,(t-3.23)/1.13,1.13);
@@ -15177,23 +15293,21 @@ window.routeDetails=(()=>{
    }
  }
  function marks(){
-   function stripe(x,z,X,Z,width,h){
-     const obj=place(new T.PlaneGeometry(Math.hypot(X-x,Z-z)+.035,width),
-       paintMat,'校道 · 路边线',false);
-     obj.rotation.order='YXZ';obj.rotation.x=-Math.PI/2;obj.rotation.y=-Math.atan2(Z-z,X-x);
-     obj.position.set((x+X)*.5,h,(z+Z)*.5);
+   const paths=[];
+   function stripe(x,z,X,Z,width){
+     paths.push([[[x,z],[X,Z]],width,0xe3e0d2]);
    }
-   const paintMat=new T.MeshStandardMaterial({color:0xe3e0d2});
    for(let i=-1;i<=1;i+=2){
-     stripe(...move(310,549,i*10.7,10.47,53),...move(310,549,i*17.6,10.47,53),.18,1.089);
+     stripe(...move(310,549,i*10.7,10.47,53),...move(310,549,i*17.6,10.47,53),.18);
    }
    const path=[[281.4,493],[285.8,489.5],[331,482.5],[334.5,487],[322.4,526.4],[318,527.6],[281.4,493]];
-   for(let i=1;i<path.length;i++)stripe(...path[i-1],...path[i],.24,.781);
-   stripe(...move(399,507,-56.94,-31,14),...move(399,507,-56.94,31,14),.21,.797);
+   for(let i=1;i<path.length;i++)stripe(...path[i-1],...path[i],.24);
+   stripe(...move(399,507,-56.94,-31,14),...move(399,507,-56.94,31,14),.21);
    for(let i=0;i<22;i++){
      const at=a=>move(296,336,83.78*C(a*rad),60+83.78*S(a*rad),14);
-     stripe(...at(i*3),...at(i*3+3),.22,.784);
+     stripe(...at(i*3),...at(i*3+3),.22);
    }
+   roadPaint(group,paths,'校道 · 路边线');
  }
  function streetSigns(){
    // Typography and direction are indicative, not a transcription of the photograph.
